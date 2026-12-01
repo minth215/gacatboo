@@ -362,7 +362,9 @@ const TransactionForm = forwardRef(function TransactionForm({
   settlementMembers, initialSettlementSplit, qtyLabel = '수량', groupBadge, initialLinkedFee, defaultTransferToName,
   // defaultTransferFromId: 새 이체의 출금 원천 기본값(공금 그룹: 그룹에 지정한 내 출금 수단)
   defaultTransferFromId,
-  fixedSourceName, transferMembers, defaultTransferMemberId, autoReceiptBase64, autoReceiptMime, autoToast, onDelete,
+  fixedSourceName, transferMembers, defaultTransferMemberId,
+  // payerMembers: 정산 그룹에 공동 총무가 있을 때 결제자 선택지([{ id, nickname, user_id }]), defaultPayerId: 기본 결제자(본인)
+  payerMembers, defaultPayerId, autoReceiptBase64, autoReceiptMime, autoToast, onDelete,
   // readOnly: 조회 전용(일반 멤버가 그룹 결제 내역을 볼 때) — 입력 잠금, 원천·행 추가·저장/삭제·아이콘 숨김,
   // 분류는 기록에 저장된(총무/총대가 정한) 분류 그대로 표시
   readOnly = false,
@@ -437,6 +439,18 @@ const TransactionForm = forwardRef(function TransactionForm({
     if (transferMemberId || !defaultTransferMemberId) return;
     setTransferMemberId(String(defaultTransferMemberId));
   }, [defaultTransferMemberId, transferMemberId]);
+  // 결제자(공동 총무가 있는 정산 그룹 결제 내역): 저장된 결제자 → 없으면(총무 결제) 총무 → 기본값(본인)
+  const [payerId, setPayerId] = useState(() => {
+    if (!payerMembers?.length) return '';
+    if (initial?.id) return String(initial.payer_member_id || payerMembers.find((m) => m.role === 'owner')?.id || '');
+    return defaultPayerId ? String(defaultPayerId) : String(payerMembers[0].id);
+  });
+  useEffect(() => {
+    if (payerId || !payerMembers?.length) return;
+    setPayerId(String(initial?.payer_member_id || defaultPayerId || payerMembers.find((m) => m.role === 'owner')?.id || payerMembers[0].id));
+  }, [payerMembers, defaultPayerId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 다른 사람(공동 총무 또는 총무)이 결제한 기록: 내 원천이 아니므로 원천 칸을 숨기고 비워서 저장
+  const payerIsOther = !!payerMembers?.length && !!payerId && payerMembers.find((m) => String(m.id) === String(payerId))?.user_id !== user?.id;
   // 이체 수수료(연결된 지출 기록, 한 번만 추가 가능)
   const [feeEnabled, setFeeEnabled] = useState(false);
   const [feeName, setFeeName] = useState('수수료');
@@ -1098,7 +1112,7 @@ const TransactionForm = forwardRef(function TransactionForm({
       return;
     }
     if (!isTransfer && !categoryId) return promptRequiredSelect(categorySelectRef, '분류를 선택해 주세요');
-    if (!isTransfer && !fixedSourceName && !sourceId) return promptRequiredSelect(sourceSelectRef, '원천을 선택해 주세요');
+    if (!isTransfer && !fixedSourceName && !sourceId && !payerIsOther) return promptRequiredSelect(sourceSelectRef, '원천을 선택해 주세요');
     if (isTransfer && !items[0]?.fromSourceId) return promptRequiredSelect('transfer-from-source-select', '출금 수단을 선택해 주세요');
     if (isTransfer && !items[0]?.toSourceId) return promptRequiredSelect('transfer-to-source-select', '입금 수단을 선택해 주세요');
     if (isTransfer && items[0].fromSourceId === items[0].toSourceId) { showToast('입금 수단과 출금 수단이 동일합니다'); return; }
@@ -1221,6 +1235,17 @@ const TransactionForm = forwardRef(function TransactionForm({
       } : {}),
       ...(aggregateSplit ? { aggregateSplit } : {}),
       ...(transferMembers ? { transferMemberId } : {}),
+      ...(payerIsOther ? { source_id: null, source_name: '' } : {}),
+      // 결제자: 총무면 비움(예전과 같음), 공동 총무면 그 멤버 — 회원이면 그 사람 가계부, 외부 멤버면 누구 가계부에도 안 잡힘
+      ...(payerMembers?.length && payerId ? (() => {
+        const pm = payerMembers.find((m) => String(m.id) === String(payerId));
+        const isOwnerPayer = !pm || pm.role === 'owner';
+        return {
+          payer_member_id: isOwnerPayer ? null : pm.id,
+          payer_external: !isOwnerPayer && !pm.user_id,
+          payer_user_id: isOwnerPayer ? (pm?.user_id || null) : (pm.user_id || null),
+        };
+      })() : {}),
       // 카드 실적 제외 여부(카드 원천일 때만 의미. 예전에 제외였던 기록을 카드 아닌 원천으로 바꾸면 해제)
       ...((showPerformance || initial?.exclude_performance) ? { exclude_performance: showPerformance && excludePerformance } : {}),
       // 결제 대금: 카드·청구 기간(카드를 고른 경우). 분류를 바꾸면 해제
@@ -1393,6 +1418,18 @@ const TransactionForm = forwardRef(function TransactionForm({
           </span>
         )}
 
+        {payerMembers?.length > 0 && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '6px 0' }}>
+            <span style={rowLabelStyle}>멤버</span>
+            <select
+              value={payerId} onChange={(e) => setPayerId(e.target.value)} aria-label="결제한 멤버"
+              disabled={readOnly || payerMembers.length <= 1} style={{ ...rowInputStyle, appearance: 'none', textAlignLast: 'right' }}
+            >
+              {payerMembers.map((m) => <option key={m.id} value={m.id}>{m.nickname}{m.role === 'owner' ? '' : ' (공동)'}</option>)}
+            </select>
+          </div>
+        )}
+
         {transferMembers && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '6px 0' }}>
             <span style={rowLabelStyle}>멤버</span>
@@ -1471,7 +1508,7 @@ const TransactionForm = forwardRef(function TransactionForm({
             <span style={{ flex: 1, textAlign: 'right', fontSize: 13.5, fontWeight: 600, color: 'var(--k-tx-191722)' }}>{fixedSourceName}</span>
           </div>
         )}
-        {!isTransfer && !fixedSourceName && !readOnly && (
+        {!isTransfer && !fixedSourceName && !readOnly && !payerIsOther && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '6px 0' }}>
             <span style={rowLabelStyle}>원천</span>
             <select

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { db } from '../lib/db.js';
+import { leaderLabel } from '../lib/format.js';
 import { useAuth } from '../lib/auth.jsx';
 import { dotDate } from '../lib/format.js';
 import PageHeader from '../components/PageHeader.jsx';
@@ -43,7 +44,7 @@ export default function GroupMemberEdit() {
       const m = members.find((x) => x.id === mid);
       if (!m) { alert('멤버를 찾을 수 없습니다.'); nav(-1); return; }
       setGroup(g); setMember(m); setAllMembers(members);
-      setForm({ nickname: m.owner_nickname || m.nickname || '', start_date: m.start_date || '', end_date: m.end_date || '', memo: m.memo || '', ext: m.external_username || '' });
+      setForm({ nickname: m.owner_nickname || m.nickname || '', start_date: m.start_date || '', end_date: m.end_date || '', memo: m.memo || '', ext: m.external_username || '', co_leader: !!m.co_leader });
     }).catch((e) => { alert(e.message); nav(-1); });
   }, [gid, mid, nav]);
 
@@ -129,6 +130,16 @@ export default function GroupMemberEdit() {
           <span style={labelStyle}>메모{optional}</span>
           <textarea value={form.memo} onChange={(e) => setForm({ ...form, memo: e.target.value })} placeholder="총무만 볼 수 있는 메모" rows={3} style={{ ...fieldStyle, lineHeight: 1.5, resize: 'none' }} />
         </label>
+        {/* 공동 총무(총대): 본인 결제 내역 입력·수정, 본인 결제가 정산 대상인 입금 내역 입력·수정(외부 멤버도 결제자로 지정 가능) */}
+        {member?.role !== 'owner' && (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+            <span style={labelStyle}>공동 {leaderLabel(group.category)}로 설정</span>
+            <button
+              type="button" role="switch" aria-checked={form.co_leader} aria-label={`공동 ${leaderLabel(group.category)}로 설정`}
+              className={`ios-toggle${form.co_leader ? ' on' : ''}`} onClick={() => setForm((f) => ({ ...f, co_leader: !f.co_leader }))}
+            ><span className="ios-toggle-knob" /></button>
+          </div>
+        )}
         <button type="button" className="btn-ink-pill" style={{ marginTop: 6 }} disabled={busy || !form.nickname.trim() || !form.start_date} onClick={save}>
           {busy ? '저장 중…' : '저장'}
         </button>

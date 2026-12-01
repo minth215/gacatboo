@@ -212,8 +212,9 @@ export function SettlementTab({ gid, group, members, isOwner, userId, payments, 
     const owed = split ? (split[m.id] || 0) : Math.floor(Number(selectedPayment.amount) / memberCount);
     const paid = deposits.filter((d) => d.member_id === m.id)
       .reduce((s, d) => s + amountForTarget(d, selectedPayment.id), 0);
-    // 총무는 자신에게 입금하지 않으므로 각 건에서도 항상 정산 완료 상태로 둔다.
-    const remaining = m.role === 'owner' ? 0 : Math.max(owed - paid, 0);
+    // 그 건을 결제한 사람(총무 또는 공동 총무 — 0121)은 자신에게 입금하지 않으므로 정산 완료 상태로 둔다.
+    const payerId = selectedPayment.payer_member_id || realMembers.find((x) => x.role === 'owner')?.id;
+    const remaining = m.id === Number(payerId) ? 0 : Math.max(owed - paid, 0);
     return { ...m, owed, paid, remaining, settled: remaining <= 0 };
   }) : null;
   // 총무는 항상 맨 위, 나머지는 정산 완료 먼저·미완료 나중(구분선으로 구분) — 전체 보기와 동일한 정렬.
@@ -287,10 +288,19 @@ export function SettlementTab({ gid, group, members, isOwner, userId, payments, 
   const isPinned = (id) => (focusId === id ? draft !== '' : pinned.includes(id));
 
   const paidOf = (id) => deposits.filter((d) => d.member_id === id).reduce((s, d) => s + Number(d.amount), 0);
+  // 본인이 결제한 건(총무 결제는 payer 없음 → 총무, 공동 총무 결제는 payer_member_id)의 내 몫은 낼 필요가 없음
+  const ownerMid = realMembers.find((x) => x.role === 'owner')?.id;
+  const selfShareOf = (m) => payments.reduce((acc, p) => {
+    const payer = p.payer_member_id ? Number(p.payer_member_id) : ownerMid;
+    if (payer !== m.id) return acc;
+    const split = splitByTx[p.id];
+    return acc + (split ? (split[m.id] || 0) : Math.floor(Number(p.amount) / memberCount));
+  }, 0);
   const rows = realMembers.map((m) => {
     const owed = owedOf(m);
     const paid = paidOf(m.id);
-    const remaining = Math.max(owed - paid, 0);
+    // 총무: 공동 총무 결제가 없으면 예전처럼 항상 0(본인 몫 = 본인 결제)
+    const remaining = Math.max(owed - selfShareOf(m) - paid, 0);
     // 정렬(구분선 위/아래)은 수정 중에도 저장된 금액 기준으로 고정해, 입력 중 카드가 튀지 않게 한다.
     return { ...m, owed, paid, remaining, settled: remaining <= 0, sortSettled: baseOwedOf(m) - paid <= 0 };
   });
@@ -308,9 +318,13 @@ export function SettlementTab({ gid, group, members, isOwner, userId, payments, 
     : null;
 
   // 총무 본인은 자신에게 입금하지 않으므로 정산 완료/남은 정산 금액 집계에서 제외
+  // (공동 총무 결제가 있으면 총무도 그 몫을 정산하므로 포함 — 0121)
   const nonOwnerRows = rows.filter((r) => r.role !== 'owner');
-  const totalSettled = nonOwnerRows.reduce((s, r) => s + r.paid, 0) + (leftoverRow ? leftoverRow.paid : 0);
-  const totalRemaining = nonOwnerRows.reduce((s, r) => s + r.remaining, 0) + (leftoverRow ? leftoverRow.remaining : 0);
+  const owner0 = rows.find((r) => r.role === 'owner');
+  const ownerOwes = !!owner0 && (owner0.remaining > 0 || owner0.paid > 0) && payments.some((p) => p.payer_member_id);
+  const totalRows = ownerOwes ? rows : nonOwnerRows;
+  const totalSettled = totalRows.reduce((s, r) => s + r.paid, 0) + (leftoverRow ? leftoverRow.paid : 0);
+  const totalRemaining = totalRows.reduce((s, r) => s + r.remaining, 0) + (leftoverRow ? leftoverRow.remaining : 0);
   // "정산 요청하기"는 실제 멤버에게 알림을 보내는 기능이라 짤짤이는 대상에서 빠진다
   // (rows 에 애초에 짤짤이가 없음). "정산 일괄 완료"는 짤짤이도 함께 완료 처리하므로
   // 짤짤이만 미완료여도 버튼이 보이게 포함한다.
@@ -808,7 +822,14 @@ export function SettlementTab({ gid, group, members, isOwner, userId, payments, 
             <div style={{ marginTop: 6, fontSize: 10.75, color: 'var(--k-tx-a29ead)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
               {/* key 로 금액이 바뀔 때마다 노드를 새로 만들어 iOS 에서 화면 갱신이 누락되지 않게 한다 */}
               <span key={`${m.owed}-${m.paid}-${totalSettled}`} style={{ minWidth: 0 }}>
-                {m.role === 'owner' ? (() => {
+                {/* 공동 총무 결제가 있으면(0121): 각자 결제한 금액 + 본인이 낼 남은 금액(본인 결제 몫 제외) */}
+                {ownerOwes || payments.some((p) => p.payer_member_id) ? (() => {
+                  const paidByMe = payments.filter((p) => (p.payer_member_id ? Number(p.payer_member_id) : ownerMid) === m.id).reduce((acc, p) => acc + Number(p.amount), 0);
+                  const head = paidByMe > 0 ? <>{fmtNum(paidByMe)} 원 결제 · </> : null;
+                  return m.remaining <= 0
+                    ? <>{head}{fmtNum(m.paid)} 원 입금 · <span style={{ color: 'var(--income)' }}>정산 완료</span></>
+                    : <>{head}{fmtNum(m.paid)} 원 입금 · <span style={{ color: 'var(--expense)' }}>남은 금액 {fmtNum(m.remaining)} 원</span></>;
+                })() : m.role === 'owner' ? (() => {
                   // 총무의 남은 금액 = 총 결제 금액 - 총무 1인 몫 - 이미 정산된 금액.
                   // (다른 멤버 각자의 owed 를 합산하면 개별 반올림 오차가 누적될 수 있어,
                   //  총액에서 총무 몫 하나만 빼는 방식으로 정확하게 계산한다.)
@@ -990,7 +1011,7 @@ export function SettlementTab({ gid, group, members, isOwner, userId, payments, 
 // 입금 내역 탭: 구독 그룹뿐 아니라 정산 카테고리 그룹의 그룹 상세 페이지에서도 재사용
 // (정산 그룹은 회차 개념이 없으므로 showPeriods=false 로 배지를 숨김)
 // ownerOnlyAdd: 정산 그룹 — 일반 멤버는 입금 내역을 여기서 추가하지 않고 정산 현황 탭에서만 등록
-export function DepositsTab({ gid, deposits, isOwner, myMember, loadDep, nav, showPeriods = true, emptyCenter = false, ownerOnlyAdd = false }) {
+export function DepositsTab({ gid, deposits, isOwner, myMember, loadDep, nav, showPeriods = true, emptyCenter = false, ownerOnlyAdd = false, coLeader = false }) {
   const [openId, setOpenId] = useState(null); // 한 번에 하나의 카드만 밀려 있도록
   // 타일 배경색: 보고 있는 계정이 자신의 분류 관리에서 지정한 색을 그대로 반영(총무는 수입 분류, 멤버는 지출 분류 기준)
   const [incomeCats, setIncomeCats] = useState([]);
@@ -1018,7 +1039,8 @@ export function DepositsTab({ gid, deposits, isOwner, myMember, loadDep, nav, sh
                 </div>
                 <div className="tx-daygroup">
                   {items.map((d, i) => {
-                    const mine = isOwner || (myMember && d.member_id === myMember.id);
+                    // 공동 총무(0121)도 입금 내역을 열어 수정할 수 있음(본인 결제가 정산 대상인 입금)
+                    const mine = isOwner || coLeader || (myMember && d.member_id === myMember.id);
                     const tileCat = isOwner ? d.leader_category_name : d.category_name;
                     // 보는 사람 본인의 같은 이름 분류 설정(이모지·배경색) 우선 — 멤버가 완료 처리한 입금도 총무/총대 설정대로
                     const ownCat = (isOwner ? incomeCats : expenseCats).find((c) => c.name === tileCat);

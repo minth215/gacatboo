@@ -126,8 +126,9 @@ function sortByTouched(rows) {
 
 // 개인 가계부(내 가계부/검색) 전용 필터: 정산 그룹의 결제 내역은 그룹 멤버 전원에게 RLS로 노출되지만
 // (그룹 자체의 "결제 내역" 탭에서는 전원이 봐야 함), 각자의 개인 가계부에는 본인이 작성한 항목만 반영한다.
+// 결제자가 외부 멤버인 공동 총무 결제(payer_external)는 누구 가계부에도 잡지 않음(0121)
 function hideOthersSettlementPayments(rows, userId) {
-  return (rows || []).filter((r) => !(r.group_id && r.group?.category === '정산' && r.user_id !== userId));
+  return (rows || []).filter((r) => !(r.group_id && r.group?.category === '정산' && (r.user_id !== userId || r.payer_external)));
 }
 
 // 정산(수입) 기록 여부: 대상 하나는 settlement_target_id, 여러 개는 items[].targetId 로 표시
@@ -777,6 +778,8 @@ export const db = {
       ...(payload.card_bill_source_id !== undefined ? {
         card_bill_source_id: payload.card_bill_source_id, card_bill_period_start: payload.card_bill_period_start ?? null, card_bill_period_end: payload.card_bill_period_end ?? null,
       } : {}),
+      // 결제자(0121, 공동 총무가 있는 정산 그룹 결제) — 폼이 값을 보낼 때만
+      ...(payload.payer_member_id !== undefined ? { payer_member_id: payload.payer_member_id, payer_external: !!payload.payer_external } : {}),
       // 할부 회차(0075) — 할부로 새로 만들 때만
       ...(payload.installment_total ? { installment_no: payload.installment_no, installment_total: payload.installment_total, installment_group: payload.installment_group || null } : {}),
     };
@@ -806,10 +809,11 @@ export const db = {
     let saved;
     if (id) {
       // 수정 화면에서 저장하면(내용이 같아도) 같은 날짜 안에서 맨 위로
-      const patch = { ...base, touched_at: new Date().toISOString(), ...(recurring_id ? { recurring_id } : {}) };
+      const patch = { ...base, touched_at: new Date().toISOString(), ...(recurring_id ? { recurring_id } : {}), ...(payload.payer_user_id ? { user_id: payload.payer_user_id } : {}) };
       saved = unwrap(await supabase.from('transactions').update(patch).eq('id', id).select(TX_SELECT).single());
     } else {
-      const insert = { ...base, user_id: userId, created_by: userId, group_id: payload.group_id || null, ...(recurring_id ? { recurring_id } : {}) };
+      // 결제자가 다른 회원(공동 총무/총무)이면 그 사람 가계부 기록으로
+      const insert = { ...base, user_id: payload.payer_user_id || userId, created_by: userId, group_id: payload.group_id || null, ...(recurring_id ? { recurring_id } : {}) };
       saved = unwrap(await supabase.from('transactions').insert(insert).select(TX_SELECT).single());
     }
     // 과거 날짜로 반복을 새로 걸었고 사용자가 일괄 생성을 선택한 경우: 밀린 회차를 한 번에 생성
@@ -1011,7 +1015,7 @@ export const db = {
     const { data: sess } = await supabase.auth.getSession();
     const viewerIsOwner = sess?.session?.user?.id === group.owner_id;
     const members = rows.map((m) => ({
-      id: m.id, group_id: group.id, user_id: m.user_id, role: m.role,
+      id: m.id, group_id: group.id, user_id: m.user_id, role: m.role, co_leader: !!m.co_leader,
       nickname: (!viewerIsOwner && m.self_nickname) || m.nickname || m.profiles?.display_name || '멤버',
       owner_nickname: m.nickname || '', self_nickname: m.self_nickname || '',
       withdraw_source_id: m.withdraw_source_id ?? null,
@@ -1088,6 +1092,7 @@ export const db = {
       contact: (patch.contact || '').trim() || null,
     };
     if ('next_due_override' in patch) upd.next_due_override = patch.next_due_override || null;
+    if ('co_leader' in patch) upd.co_leader = !!patch.co_leader; // 공동 총무/총대(0121)
     // 회원 연결(외부 멤버에 회원 아이디를 표시용으로 연결 — 이후 초대 가능)
     if ('external_username' in patch) upd.external_username = patch.external_username || null; // 연결 해제는 빈 값
     unwrap(await supabase.from('group_members').update(upd).eq('id', memberId));

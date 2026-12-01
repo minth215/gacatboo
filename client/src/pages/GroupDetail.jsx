@@ -97,6 +97,9 @@ function GenericGroup({ gid, group, members, isOwner, leaderName, header, nav, u
   const [sub, setSub] = useState(null);
 
   const myMember = members.find((m) => m.user_id === user.id && m.role !== 'owner');
+  // 공동 총무(0121): 본인이 결제자인 결제 내역 입력·수정·삭제
+  const amCoLeader = !!myMember?.co_leader;
+  const canLead = isOwner || amCoLeader;
 
   const loadTxs = useCallback(() => {
     db.listGroupTransactionsAll(gid).then(setAllTxs).catch(() => setAllTxs([]));
@@ -155,10 +158,11 @@ function GenericGroup({ gid, group, members, isOwner, leaderName, header, nav, u
           {/* 정산 그룹 결제 내역: 일반 멤버는 조회만(삭제·추가 불가, 원천 숨김, 눌러서 기록 상세) */}
           <TransactionList
             transactions={allTxs} canEdit={canEdit} onEdit={(t) => nav(`/tx/${t.id}`)}
-            onDelete={(settlementMode && !isOwner) ? undefined : removeTx} hideSource={settlementMode && !isOwner}
+            onDelete={!settlementMode || isOwner ? removeTx : amCoLeader ? ((t) => (Number(t.payer_member_id) === myMember.id ? removeTx(t) : alert('본인이 결제한 내역만 삭제할 수 있어요.'))) : undefined}
+            hideSource={settlementMode && !isOwner}
             groupByMonth groupTint={false} emptyText={`${settlementMode ? '결제 내역' : '내역'}이 없습니다.`} emptyCenter
           />
-          {!(settlementMode && !isOwner) && (
+          {!(settlementMode && !canLead) && (
           <button className="fab" onClick={() => nav(settlementMode ? `/new?group=${gid}&kind=expense` : `/new?group=${gid}`)} aria-label="추가">
             <svg width="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
           </button>
@@ -167,7 +171,7 @@ function GenericGroup({ gid, group, members, isOwner, leaderName, header, nav, u
       )}
 
       {settlementMode && tab === 'deposits' && (
-        <DepositsTab gid={gid} deposits={deposits} isOwner={isOwner} myMember={myMember} loadDep={loadDep} nav={nav} showPeriods={false} emptyCenter />
+        <DepositsTab gid={gid} deposits={deposits} isOwner={isOwner} myMember={myMember} loadDep={loadDep} nav={nav} showPeriods={false} emptyCenter coLeader={amCoLeader} />
       )}
 
       {!settlementMode && tab === 'stats' && (

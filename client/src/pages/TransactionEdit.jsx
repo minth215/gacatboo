@@ -271,7 +271,24 @@ export default function TransactionEdit() {
 
   // 상단바 버튼은 개인/그룹 기록 화면 모두 동일: 영수증으로 채우기 + (신규) 즐겨찾기 / (수정) 복사
   // 일반 멤버가 그룹 결제 내역을 열면 조회 전용(기록 상세): 입력·수정·삭제·복사·영수증 채우기 불가
-  const viewOnly = (isPayment || isGroupExpense) && !!group && group.owner_id !== user.id;
+  // 공동 총무(0121): 정산 그룹에서 본인이 결제자인 결제 내역은 입력·수정 가능
+  const myRow = members.find((m) => m.user_id === user.id);
+  const amCoLeader = !!myRow?.co_leader && myRow.role !== 'owner';
+  const coLeaderOwn = amCoLeader && isGroupExpense && (!editing || (initial && Number(initial.payer_member_id) === myRow.id));
+  const viewOnly = (isPayment || isGroupExpense) && !!group && group.owner_id !== user.id && !coLeaderOwn;
+  // 입금 내역(공동 총무가 있는 정산 그룹): 멤버 선택지·정산 대상
+  const ownerRow = members.find((m) => m.role === 'owner');
+  const hasCoLeaders = members.some((m) => m.co_leader && m.role !== 'owner');
+  const depositMembers = isOwner
+    ? ((hasCoLeaders && isSettlement(group?.category) && ownerRow) ? [ownerRow, ...memberList] : memberList)
+    : amCoLeader ? members.filter((m) => m.id !== myRow?.id)
+    : (myMember ? [myMember] : []);
+  const depositTargets = amCoLeader && !isOwner ? recentExpenses.filter((t) => Number(t.payer_member_id) === myRow?.id) : recentExpenses;
+  // 결제자 선택(공동 총무가 한 명이라도 있는 정산 그룹 결제 내역): 총무는 총무·공동 총무 중, 공동 총무는 본인만
+  const coLeaders = members.filter((m) => m.co_leader && m.role !== 'owner');
+  const payerMembers = (isGroupExpense && isSettlement(group?.category) && coLeaders.length)
+    ? (group?.owner_id === user.id ? [members.find((m) => m.role === 'owner'), ...coLeaders].filter(Boolean) : (myRow ? [myRow] : []))
+    : undefined;
   // 영수증 채우기는 새 기록에서만(수정 화면은 그 자리에 전환 버튼)
   const showReceiptBtn = !viewOnly && !editing;
   const showFavoriteBtn = !editing && !viewOnly;
@@ -447,8 +464,10 @@ export default function TransactionEdit() {
             ref={formRef} onScanBusyChange={setScanBusy}
             favoritePreset={favoritePreset} autoToast={location.state?.toast}
             initial={initial} sub={sub} cats={cats} incomeCats={incomeCats} sources={sources}
-            members={isOwner ? memberList : (myMember ? [myMember] : [])} recentExpenses={recentExpenses}
-            isOwner={isOwner} onSave={saveDeposit} onSaved={done}
+            // 공동 총무가 있는 정산 그룹: 총무도 입금한 멤버로 고를 수 있고(공동 총무 결제를 정산), 공동 총무는
+            // 본인 결제가 정산 대상인 입금을 다른 멤버(총무 포함) 이름으로 입력
+            members={depositMembers} recentExpenses={depositTargets}
+            isOwner={isOwner || amCoLeader} onSave={saveDeposit} onSaved={done}
             onDelete={editing ? (async () => { await db.deleteDeposit(initial.id); done(); }) : undefined}
             defaultCategoryName={isSettlement(group?.category) ? '정산' : '구독'}
             showPeriods={!isSettlement(group?.category)}
@@ -490,6 +509,8 @@ export default function TransactionEdit() {
             autoToast={location.state?.toast}
             onDelete={(!groupId && editing && !viewOnly) ? deleteTx : undefined}
             readOnly={viewOnly}
+            payerMembers={payerMembers}
+            defaultPayerId={myRow?.id}
           />
         )}
       </div>
