@@ -131,7 +131,8 @@ export default function GroupMemberEdit() {
           <textarea value={form.memo} onChange={(e) => setForm({ ...form, memo: e.target.value })} placeholder="총무만 볼 수 있는 메모" rows={3} style={{ ...fieldStyle, lineHeight: 1.5, resize: 'none' }} />
         </label>
         {/* 공동 총무(총대): 본인 결제 내역 입력·수정, 본인 결제가 정산 대상인 입금 내역 입력·수정(외부 멤버도 결제자로 지정 가능) */}
-        {member?.role !== 'owner' && (
+        {/* 공동 총무는 정산·공금 그룹에만 */}
+        {member?.role !== 'owner' && ['정산', '공금'].includes(group.category) && (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
             <span style={labelStyle}>공동 {leaderLabel(group.category)}로 설정</span>
             <button

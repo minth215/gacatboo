@@ -800,6 +800,8 @@ export const db = {
         ...(base.input_currency ? { input_currency: base.input_currency, input_amount: base.input_amount, fx_rate: base.fx_rate } : {}),
         ...((Array.isArray(base.items) && base.items.length && !base.items.some((it) => it?.targetId != null)) ? { items: base.items } : {}),
         ...(base.exclude_performance ? { exclude_performance: true } : {}),
+        // 정산 그룹 결제의 결제자(0122) — 자동 생성되는 회차도 같은 결제자로
+        ...(payload.payer_member_id ? { payer_member_id: payload.payer_member_id } : {}),
         start_date: r.start_date || payload.date,
         freq_unit: r.freq_unit, freq_interval: r.freq_interval, weekdays: r.weekdays || [], label: r.label, business_day_rule: r.business_day_rule || 'none', anchor_day: r.anchor_day ?? null,
       }).select().single());

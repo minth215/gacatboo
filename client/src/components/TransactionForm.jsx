@@ -1236,12 +1236,12 @@ const TransactionForm = forwardRef(function TransactionForm({
       ...(aggregateSplit ? { aggregateSplit } : {}),
       ...(transferMembers ? { transferMemberId } : {}),
       ...(payerIsOther ? { source_id: null, source_name: '' } : {}),
-      // 결제자: 총무면 비움(예전과 같음), 공동 총무면 그 멤버 — 회원이면 그 사람 가계부, 외부 멤버면 누구 가계부에도 안 잡힘
+      // 결제자(총무 포함 항상 지정 — 0122): 회원이면 그 사람 가계부, 외부 멤버면 누구 가계부에도 안 잡힘
       ...(payerMembers?.length && payerId ? (() => {
         const pm = payerMembers.find((m) => String(m.id) === String(payerId));
         const isOwnerPayer = !pm || pm.role === 'owner';
         return {
-          payer_member_id: isOwnerPayer ? null : pm.id,
+          payer_member_id: pm ? pm.id : null,
           payer_external: !isOwnerPayer && !pm.user_id,
           payer_user_id: isOwnerPayer ? (pm?.user_id || null) : (pm.user_id || null),
         };

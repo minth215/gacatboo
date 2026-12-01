@@ -321,7 +321,9 @@ export function SettlementTab({ gid, group, members, isOwner, userId, payments, 
   // (공동 총무 결제가 있으면 총무도 그 몫을 정산하므로 포함 — 0121)
   const nonOwnerRows = rows.filter((r) => r.role !== 'owner');
   const owner0 = rows.find((r) => r.role === 'owner');
-  const ownerOwes = !!owner0 && (owner0.remaining > 0 || owner0.paid > 0) && payments.some((p) => p.payer_member_id);
+  // 공동 총무가 결제한 건이 있는지(결제자가 총무가 아닌 건 — 0122 부터 총무 결제도 결제자가 채워짐)
+  const coPaid = payments.some((p) => p.payer_member_id && Number(p.payer_member_id) !== ownerMid);
+  const ownerOwes = !!owner0 && (owner0.remaining > 0 || owner0.paid > 0) && coPaid;
   const totalRows = ownerOwes ? rows : nonOwnerRows;
   const totalSettled = totalRows.reduce((s, r) => s + r.paid, 0) + (leftoverRow ? leftoverRow.paid : 0);
   const totalRemaining = totalRows.reduce((s, r) => s + r.remaining, 0) + (leftoverRow ? leftoverRow.remaining : 0);
@@ -823,7 +825,7 @@ export function SettlementTab({ gid, group, members, isOwner, userId, payments, 
               {/* key 로 금액이 바뀔 때마다 노드를 새로 만들어 iOS 에서 화면 갱신이 누락되지 않게 한다 */}
               <span key={`${m.owed}-${m.paid}-${totalSettled}`} style={{ minWidth: 0 }}>
                 {/* 공동 총무 결제가 있으면(0121): 각자 결제한 금액 + 본인이 낼 남은 금액(본인 결제 몫 제외) */}
-                {ownerOwes || payments.some((p) => p.payer_member_id) ? (() => {
+                {ownerOwes || coPaid ? (() => {
                   const paidByMe = payments.filter((p) => (p.payer_member_id ? Number(p.payer_member_id) : ownerMid) === m.id).reduce((acc, p) => acc + Number(p.amount), 0);
                   const head = paidByMe > 0 ? <>{fmtNum(paidByMe)} 원 결제 · </> : null;
                   return m.remaining <= 0
