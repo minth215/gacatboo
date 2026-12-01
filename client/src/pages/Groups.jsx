@@ -150,6 +150,7 @@ export default function Groups() {
                   <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
                     <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--k-tx-6c6779)', background: 'var(--k-bg-f4f2f0)', borderRadius: 999, padding: '2px 8px' }}>{g.category}</span>
                     {g.owner_id === user.id && <span style={{ fontSize: 9.5, fontWeight: 700, color: '#FF3B5C', background: 'linear-gradient(90deg,#FDE2E8,#FFE9D6)', borderRadius: 999, padding: '2px 7px' }}>{leaderLabel(g.category)}</span>}
+                    {g.owner_id !== user.id && g.my_co_leader && <span style={{ fontSize: 9.5, fontWeight: 700, color: '#FF3B5C', background: 'linear-gradient(90deg,#FDE2E8,#FFE9D6)', borderRadius: 999, padding: '2px 7px', whiteSpace: 'nowrap' }}>공동 {leaderLabel(g.category)}</span>}
                   </div>
                 </div>
                 <span style={{ fontSize: 10.5, fontWeight: 600, color: 'var(--k-tx-a29ead)', flex: 'none', whiteSpace: 'nowrap' }}>{g.member_count} 명</span>

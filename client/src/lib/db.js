@@ -942,10 +942,14 @@ export const db = {
     // 내가 멤버인 그룹만 RLS로 노출됨
     const groups = unwrap(await supabase.from('groups').select('*, owner:profiles!groups_owner_id_fkey(display_name), group_members(count)')
       .order('created_at', { ascending: false }));
+    // 내가 공동 총무인 그룹(0121) — 목록의 "공동 총무" 배지
+    const { data: coRows } = await supabase.from('group_members').select('group_id').eq('user_id', userId).eq('co_leader', true);
+    const coSet = new Set((coRows || []).map((r) => r.group_id));
     return groups.map((g) => ({
       ...g,
       owner_name: g.owner?.display_name || '',
       member_count: g.group_members?.[0]?.count ?? 0,
+      my_co_leader: coSet.has(g.id),
     }));
   },
   // 내보내기: 내가 속한 그룹(소유/멤버)의 메타데이터와 멤버 목록만(결제·입금·공금 등 다른
@@ -1021,6 +1025,7 @@ export const db = {
       nickname: (!viewerIsOwner && m.self_nickname) || m.nickname || m.profiles?.display_name || '멤버',
       owner_nickname: m.nickname || '', self_nickname: m.self_nickname || '',
       withdraw_source_id: m.withdraw_source_id ?? null,
+      settle_source_id: m.settle_source_id ?? null, // 공동 총무의 정산 수단(0123)
       username: m.profiles?.username || null,
       external_username: m.external_username || null, // 외부 멤버로 추가된 회원의 표시용 아이디
       is_account: !!m.user_id,
@@ -1189,6 +1194,11 @@ export const db = {
       } catch (e) { errors.push(`${m.nickname}: ${e.message}`); }
     }
     return { group: g, errors };
+  },
+  // 공동 총무: 정산(입금)받을 내 원천(0123)
+  async setMySettleSource(memberId, sourceId) {
+    const { error } = await supabase.rpc('set_my_settle_source', { p_member_id: memberId, p_source_id: sourceId ? Number(sourceId) : null });
+    if (error) throw new Error(error.message);
   },
   async updateOwnerMember(groupId, userId, patch) {
     return unwrap(await supabase.from('group_members').update(patch).eq('group_id', groupId).eq('user_id', userId));

@@ -71,7 +71,7 @@ function totalSplitRows(items, members, total, pinned = {}, held = null) {
   return parts.map((m) => {
     const pin = pinOf(m);
     const amount = pin != null ? pin : (heldAmt && heldAmt[m.id] != null ? Number(heldAmt[m.id]) : (autoOf[m.id] || 0));
-    return { id: m.id, name: m.nickname, isOwner: m.role === 'owner', pinned: pin != null, amount };
+    return { id: m.id, name: m.nickname, isOwner: m.role === 'owner', coLeader: m.role !== 'owner' && !!m.co_leader, pinned: pin != null, amount };
   });
 }
 // 저장된 분담 중 지금 멤버 목록에 없는 멤버(그룹에서 내보낸 멤버·그 몫이 옮겨진 짤짤이)의 금액은
@@ -331,6 +331,7 @@ function ItemRow({
                 <span style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0, fontSize: 11.5, color: on ? 'var(--k-tx-6c6779)' : 'var(--k-tx-b6b2c0)' }}>
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.nickname}</span>
                   {m.role === 'owner' && <span style={{ flex: 'none', fontSize: 8, fontWeight: 700, color: '#FF3B5C', background: 'linear-gradient(90deg,#FDE2E8,#FFE9D6)', borderRadius: 999, padding: '1px 6px' }}>총무</span>}
+                  {m.role !== 'owner' && m.co_leader && <span style={{ flex: 'none', fontSize: 8, fontWeight: 700, color: '#FF3B5C', background: 'linear-gradient(90deg,#FDE2E8,#FFE9D6)', borderRadius: 999, padding: '1px 6px' }}>공동 총무</span>}
                 </span>
               </label>
             );
@@ -1425,7 +1426,7 @@ const TransactionForm = forwardRef(function TransactionForm({
               value={payerId} onChange={(e) => setPayerId(e.target.value)} aria-label="결제한 멤버"
               disabled={readOnly || payerMembers.length <= 1} style={{ ...rowInputStyle, appearance: 'none', textAlignLast: 'right' }}
             >
-              {payerMembers.map((m) => <option key={m.id} value={m.id}>{m.nickname}{m.role === 'owner' ? '' : ' (공동)'}</option>)}
+              {payerMembers.map((m) => <option key={m.id} value={m.id}>{m.nickname}</option>)}
             </select>
           </div>
         )}
@@ -1686,6 +1687,7 @@ const TransactionForm = forwardRef(function TransactionForm({
                     <span style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0, fontSize: 11.5, color: 'var(--k-tx-6c6779)' }}>
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.name}</span>
                       {m.isOwner && <span style={{ flex: 'none', fontSize: 8, fontWeight: 700, color: '#FF3B5C', background: 'linear-gradient(90deg,#FDE2E8,#FFE9D6)', borderRadius: 999, padding: '1px 6px' }}>총무</span>}
+                      {m.coLeader && <span style={{ flex: 'none', fontSize: 8, fontWeight: 700, color: '#FF3B5C', background: 'linear-gradient(90deg,#FDE2E8,#FFE9D6)', borderRadius: 999, padding: '1px 6px' }}>공동 총무</span>}
                     </span>
                     <input
                       type="text" inputMode="numeric" readOnly={readOnly}

@@ -37,6 +37,8 @@ export default function GroupMyMember() {
       setForm({
         nickname: owner ? (m.owner_nickname || m.nickname || '') : (m.self_nickname || m.owner_nickname || m.nickname || ''),
         sourceId: m.withdraw_source_id ? String(m.withdraw_source_id) : (settle ? String(settle.id) : ''),
+        // 공동 총무: 정산받을 원천(비어 있으면 주 정산 수단)
+        settleSourceId: m.settle_source_id ? String(m.settle_source_id) : (settle ? String(settle.id) : ''),
         // 공금 그룹의 공금 통장은 기본값 없이 직접 선택
         depositSourceId: sb?.deposit_source_id ? String(sb.deposit_source_id) : (owner && settle && g.category !== '공금' ? String(settle.id) : ''),
       });
@@ -46,6 +48,7 @@ export default function GroupMyMember() {
   if (!form) return <Spinner />;
   const isOwner = group?.owner_id === user.id;
   const isPooled = group?.category === '공금';
+  const isCoLeader = !!me?.co_leader && me?.role !== 'owner' && group?.category === '정산';
   const flatOf = () => tree.flatMap((t) => [t, ...(t.children || [])]);
   // 총무/총대 저장: 닉네임·출금 수단은 내 멤버 행, 입금 수단은 그룹 설정(공금 그룹은 공금 통장)
   const saveOwner = async () => {
@@ -69,12 +72,14 @@ export default function GroupMyMember() {
     setBusy(true);
     try {
       await db.updateMyGroupMember(me.id, { nickname: form.nickname.trim(), sourceId: form.sourceId, applyPast });
+      if (isCoLeader && String(me.settle_source_id || '') !== form.settleSourceId) await db.setMySettleSource(me.id, form.settleSourceId || null);
       nav(-1);
     } catch (e) { alert(e.message); setBusy(false); }
   };
   const save = () => {
     if (!form.nickname.trim()) return alert('닉네임을 입력하세요.');
     if (busy) return;
+    if (isCoLeader && !form.settleSourceId) return alert('정산 수단을 선택하세요.');
     if (sourceChanged && form.sourceId) { setAskPast(true); return; }
     doSave(false);
   };
@@ -132,6 +137,14 @@ export default function GroupMyMember() {
             ))}
           </select>
         </label>
+        )}
+        {/* 공동 총무: 본인 결제가 정산될 때 입금받을 원천 */}
+        {isCoLeader && (
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+            <span style={labelStyle}>정산 수단 <span style={{ color: '#FF3B5C' }}>*</span></span>
+            <span style={{ fontSize: 11, color: 'var(--k-tx-a29ead)', marginTop: -3 }}>정산 시 입금받을 원천을 선택해 주세요</span>
+            <SourcePick tree={tree} value={form.settleSourceId} onChange={(v) => setForm({ ...form, settleSourceId: v })} placeholder="입금 수단 선택" />
+          </label>
         )}
         <button type="button" className="btn-ink-pill" style={{ marginTop: 6 }} disabled={busy || !form.nickname.trim()} onClick={isOwner ? saveOwner : save}>
           {busy ? '저장 중…' : '수정'}
