@@ -39,26 +39,39 @@ function equalSplitAmounts(count, total) {
   const rem = total - base * count;
   return Array.from({ length: count }, (_, i) => base + (i < rem ? 1 : 0));
 }
-// 항목 하나(행)의 참여 멤버별 금액(정산 현황 금액 수정과 같은 방식).
-//  · memberAmountOverride: 직접 입력해 고정한 금액(먹색). 고정되지 않은 체크 멤버는 (항목 금액 - 고정 합계)를 똑같이 나눔.
-//  · memberHeld: 고정을 푼 직후의 금액 스냅샷 { total, amounts } — 다른 멤버를 수정하기 전까지는 금액을 그대로 유지.
-//    (항목 금액이 바뀌거나 다른 입력/체크가 있으면 버려지고 다시 자동 계산)
-// 체크 해제된 멤버는 0.
-function memberRowsFor(item, members, total) {
-  const isChecked = (m) => item.memberChecked?.[m.id] !== false;
-  const pinned = item.memberAmountOverride || {};
-  const held = item.memberHeld && item.memberHeld.total === total ? item.memberHeld.amounts : null;
-  const checked = members.filter(isChecked);
-  const pinnedSum = checked.reduce((s, m) => s + (pinned[m.id] != null ? Number(pinned[m.id]) : 0), 0);
-  const free = checked.filter((m) => pinned[m.id] == null);
-  const shares = equalSplitAmounts(free.length, Math.max(0, total - pinnedSum));
-  const shareOf = {};
-  free.forEach((m, i) => { shareOf[m.id] = shares[i]; });
-  return members.map((m) => {
-    const on = isChecked(m);
-    const isPinned = on && pinned[m.id] != null;
-    const amount = !on ? 0 : isPinned ? Number(pinned[m.id]) : (held && held[m.id] != null ? Number(held[m.id]) : (shareOf[m.id] || 0));
-    return { id: m.id, name: m.nickname, isOwner: m.role === 'owner', checked: on, pinned: isPinned, amount };
+// 결제 건 전체 기준 멤버별 금액: 항목마다 체크된 멤버가 그 항목 금액을 똑같이 나눈 "정확한 몫"(소수)을 합산한 뒤,
+// 합계 단위에서 한 번만 원 단위로 맞춘다(내림 후 남는 원은 소수점이 큰 멤버부터 1원씩) — 항목마다 반올림해
+// 생기던 오차(10,000원 항목 3개를 3명이 나누면 10,002/9,999/9,999)가 생기지 않음.
+//  · pinned: 합계 펼침에서 직접 입력해 고정한 금액, held: 고정을 푼 직후 스냅샷 { total, amounts }
+//  · 고정되지 않은 멤버는 (합계 − 고정 합계)를 각자의 정확한 몫 비율로 나눔
+function totalSplitRows(items, members, total, pinned = {}, held = null) {
+  const weight = {};
+  const joined = new Set();
+  for (const it of items) {
+    const t = itemTotalOf(it);
+    const on = members.filter((m) => it.memberChecked?.[m.id] !== false);
+    on.forEach((m) => joined.add(m.id));
+    if (!on.length) continue;
+    for (const m of on) weight[m.id] = (weight[m.id] || 0) + t / on.length;
+  }
+  const parts = members.filter((m) => joined.has(m.id));
+  const heldAmt = held && held.total === total ? held.amounts : null;
+  const pinOf = (m) => (pinned[m.id] != null ? Number(pinned[m.id]) : null);
+  const pinnedSum = parts.reduce((s, m) => s + (pinOf(m) ?? 0), 0);
+  const free = parts.filter((m) => pinOf(m) == null);
+  const pool = Math.max(0, Math.round(total) - pinnedSum);
+  const wSum = free.reduce((s, m) => s + Math.max(0, weight[m.id] || 0), 0);
+  const exact = free.map((m) => (wSum > 0 ? pool * Math.max(0, weight[m.id] || 0) / wSum : pool / free.length));
+  const floors = exact.map((x) => Math.floor(x));
+  let rest = pool - floors.reduce((a, b) => a + b, 0);
+  const order = exact.map((x, i) => ({ i, f: x - Math.floor(x) })).sort((a, b) => b.f - a.f || a.i - b.i);
+  for (const o of order) { if (rest <= 0) break; floors[o.i] += 1; rest -= 1; }
+  const autoOf = {};
+  free.forEach((m, i) => { autoOf[m.id] = floors[i]; });
+  return parts.map((m) => {
+    const pin = pinOf(m);
+    const amount = pin != null ? pin : (heldAmt && heldAmt[m.id] != null ? Number(heldAmt[m.id]) : (autoOf[m.id] || 0));
+    return { id: m.id, name: m.nickname, isOwner: m.role === 'owner', pinned: pin != null, amount };
   });
 }
 // 저장된 분담 중 지금 멤버 목록에 없는 멤버(그룹에서 내보낸 멤버·그 몫이 옮겨진 짤짤이)의 금액은
@@ -78,7 +91,7 @@ function redistributeOrphans(savedRows, members, memberChecked, total) {
 }
 const itemTotalOf = (it) => (Number(it.amount) || 0) * (Number(it.qty) || 1);
 const emptyItem = () => ({
-  name: '', qty: '1', amount: '', currencyMeta: null, expanded: false, memberChecked: {}, memberAmountOverride: {}, memberHeld: null,
+  name: '', qty: '1', amount: '', currencyMeta: null, expanded: false, memberChecked: {},
   fromSourceId: '', toSourceId: '', // 이체일 때만 사용(항목명 칸 대신 출금/입금 원천 선택)
   targetId: '', // 분류=정산일 때만 사용(항목명 칸 대신 정산 대상 선택)
 });
@@ -199,14 +212,11 @@ function transferSources(tree, excludeTypes, selectedId) {
 }
 
 function ItemRow({
-  item, idx, canRemove, qtyLabel, settlementMembers, isTransfer, sources, itemNameSuggestions, onName, onQty, onAmount, onCurrencyChange, onRemove, onToggleExpand, onToggleMember, onMemberAmount, onFromSource, onToSource,
-  isSettlement, recentExpenses, onTarget, usedTargetIds, allowNegative, autoFocusAmount, onMemberRestore, onMemberUnpin, defaultCurrency, bookFx,
+  item, idx, canRemove, qtyLabel, settlementMembers, isTransfer, sources, itemNameSuggestions, onName, onQty, onAmount, onCurrencyChange, onRemove, onToggleExpand, onToggleMember, onFromSource, onToSource,
+  isSettlement, recentExpenses, onTarget, usedTargetIds, allowNegative, autoFocusAmount, defaultCurrency, bookFx,
 }) {
   const [nameFocused, setNameFocused] = useState(false);
   // 참여 멤버 금액 입력: 누르면 지금 금액이 placeholder 가 되고 새로 입력(정산 현황 금액 수정과 같은 동작)
-  const [memberFocus, setMemberFocus] = useState(null);
-  const [memberDraft, setMemberDraft] = useState('');
-  const memberSnapRef = useRef(null); // 포커스 전 고정/보류 상태(입력을 다 지우면 되돌림)
   const [nameSuggestOpen, setNameSuggestOpen] = useState(false);
   // 금액 키패드에서 지금 고른 화폐(확정 전 포함) — 보조 화폐면 환산 줄 높이를 바로 확보
   const [liveCurrency, setLiveCurrency] = useState(item.currencyMeta?.input_currency || 'KRW');
@@ -307,40 +317,24 @@ function ItemRow({
         />
       </div>
       </SwipeRemove>
+      {/* 항목별 참여 멤버: 체크만(금액은 합계 행 펼침에서 결제 건 전체 기준으로 표시) */}
       {hasSplit && item.expanded && (
         <div style={{ padding: '2px 0 6px 14px' }}>
-          {memberRowsFor(item, settlementMembers, itemTotalOf(item)).map((m) => (
-            <div key={m.id} style={{ display: 'grid', gridTemplateColumns: '14px 1fr 84px', gap: 8, alignItems: 'center', padding: '2px 0' }}>
-              <span style={{ gridColumn: 2, gridRow: 1, display: 'flex', alignItems: 'center', gap: 4, minWidth: 0, fontSize: 11.5, color: 'var(--k-tx-6c6779)' }}>
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.name}</span>
-                {m.isOwner && <span style={{ flex: 'none', fontSize: 8, fontWeight: 700, color: '#FF3B5C', background: 'linear-gradient(90deg,#FDE2E8,#FFE9D6)', borderRadius: 999, padding: '1px 6px' }}>총무</span>}
-              </span>
-              <input
-                type="text" inputMode="numeric" disabled={!m.checked}
-                value={!m.checked ? '' : memberFocus === m.id ? (memberDraft === '' ? '' : Number(memberDraft).toLocaleString('ko-KR')) : Number(m.amount).toLocaleString('ko-KR')}
-                placeholder={memberFocus === m.id ? Number(m.amount).toLocaleString('ko-KR') : undefined}
-                onFocus={() => { memberSnapRef.current = { override: item.memberAmountOverride || {}, held: item.memberHeld || null }; setMemberFocus(m.id); setMemberDraft(''); }}
-                onChange={(e) => {
-                  const v = e.target.value.replace(/[^0-9]/g, '');
-                  setMemberDraft(v);
-                  // 입력할 때마다 이 멤버를 그 금액으로 고정하고 나머지 자동 재계산 / 다 지우면 포커스 전 상태로
-                  if (v !== '') onMemberAmount(m.id, v); else onMemberRestore(memberSnapRef.current);
-                }}
-                onBlur={() => {
-                  // 아무것도 입력하지 않고 나가면 금액은 그대로 두고 고정만 해제(다른 멤버를 수정하면 다시 자동 계산)
-                  if (memberDraft === '') onMemberUnpin(m.id, memberRowsFor(item, settlementMembers, itemTotalOf(item)));
-                  setMemberFocus(null); setMemberDraft('');
-                }}
-                onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-                // 직접 입력한(고정) 금액은 먹색, 자동 계산 금액은 회색
-                style={{ gridColumn: 3, gridRow: 1, width: '100%', border: 'none', background: 'transparent', fontFamily: 'inherit', fontSize: 11.5, fontWeight: (m.pinned || (memberFocus === m.id && memberDraft !== '')) ? 700 : 400, color: (m.pinned || (memberFocus === m.id && memberDraft !== '')) ? 'var(--k-tx-191722)' : 'var(--k-tx-8b8798)', textAlign: 'right', outline: 'none', minWidth: 0, padding: 0, opacity: m.checked ? 1 : 0.4 }}
-              />
-              <input
-                type="checkbox" checked={m.checked} onChange={() => onToggleMember(m.id)}
-                style={{ gridColumn: 1, gridRow: 1, width: 14, height: 14, margin: 0, cursor: 'pointer', justifySelf: 'center', accentColor: 'var(--k-tx-6c6779)' }}
-              />
-            </div>
-          ))}
+          {settlementMembers.map((m) => {
+            const on = item.memberChecked?.[m.id] !== false;
+            return (
+              <label key={m.id} style={{ display: 'grid', gridTemplateColumns: '14px 1fr', gap: 8, alignItems: 'center', padding: '2px 0', cursor: 'pointer' }}>
+                <input
+                  type="checkbox" checked={on} onChange={() => onToggleMember(m.id)}
+                  style={{ width: 14, height: 14, margin: 0, cursor: 'pointer', justifySelf: 'center', accentColor: 'var(--k-tx-6c6779)' }}
+                />
+                <span style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0, fontSize: 11.5, color: on ? 'var(--k-tx-6c6779)' : 'var(--k-tx-b6b2c0)' }}>
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.nickname}</span>
+                  {m.role === 'owner' && <span style={{ flex: 'none', fontSize: 8, fontWeight: 700, color: '#FF3B5C', background: 'linear-gradient(90deg,#FDE2E8,#FFE9D6)', borderRadius: 999, padding: '1px 6px' }}>총무</span>}
+                </span>
+              </label>
+            );
+          })}
         </div>
       )}
     </div>
@@ -672,30 +666,22 @@ const TransactionForm = forwardRef(function TransactionForm({
   const addItem = () => setItems((prev) => [...prev, emptyItem()]);
   const removeItem = (idx) => setItems((prev) => (prev.length > 1 ? prev.filter((_, i) => i !== idx) : prev));
   const toggleItemExpand = (idx) => updateItem(idx, { expanded: !items[idx].expanded });
-  const toggleItemMember = (idx, memberId) => setItems((prev) => prev.map((it, i) => {
-    if (i !== idx) return it;
-    const checked = it.memberChecked?.[memberId] !== false;
-    const memberAmountOverride = { ...it.memberAmountOverride };
-    delete memberAmountOverride[memberId]; // 체크 상태가 바뀌면 직접 수정한 금액은 초기화(자동 재계산)
-    return { ...it, memberChecked: { ...it.memberChecked, [memberId]: !checked }, memberAmountOverride, memberHeld: null };
-  }));
-  // 멤버 금액 입력: 그 금액으로 고정(먹색), 보류 스냅샷은 버리고 나머지는 자동 재계산
-  const setItemMemberAmount = (idx, memberId, v) => setItems((prev) => prev.map((it, i) => (i !== idx ? it : {
-    ...it, memberAmountOverride: { ...it.memberAmountOverride, [memberId]: Math.max(0, Number(v) || 0) }, memberHeld: null,
-  })));
-  // 입력을 다 지웠을 때: 포커스 전 상태로 되돌림
-  const restoreItemMembers = (idx, snap) => setItems((prev) => prev.map((it, i) => (i !== idx || !snap ? it : {
-    ...it, memberAmountOverride: snap.override, memberHeld: snap.held,
-  })));
-  // 빈 채로 나감: 고정만 풀고 지금 금액 전체를 보류 스냅샷으로 유지
-  const unpinItemMember = (idx, memberId, rows) => setItems((prev) => prev.map((it, i) => {
-    if (i !== idx) return it;
-    const memberAmountOverride = { ...it.memberAmountOverride };
-    delete memberAmountOverride[memberId];
-    const amounts = {};
-    rows.forEach((r) => { if (r.checked) amounts[r.id] = r.amount; });
-    return { ...it, memberAmountOverride, memberHeld: { total: itemTotalOf(it), amounts } };
-  }));
+  // 항목별 참여 멤버 체크: 체크가 바뀌면 합계 기준 금액의 보류 스냅샷은 버리고 다시 자동 계산
+  const toggleItemMember = (idx, memberId) => {
+    setItems((prev) => prev.map((it, i) => {
+      if (i !== idx) return it;
+      const checked = it.memberChecked?.[memberId] !== false;
+      return { ...it, memberChecked: { ...it.memberChecked, [memberId]: !checked } };
+    }));
+    setSplitHeld(null);
+  };
+  // 합계 행 펼침: 결제 건 전체 기준 멤버별 금액(직접 입력하면 고정, 나머지는 자동 재계산)
+  const [splitOpen, setSplitOpen] = useState(false);
+  const [splitPinned, setSplitPinned] = useState({});
+  const [splitHeld, setSplitHeld] = useState(null);
+  const [splitFocus, setSplitFocus] = useState(null);
+  const [splitDraft, setSplitDraft] = useState('');
+  const splitSnapRef = useRef(null);
 
   // 영수증 사진(base64) → Gemini 로 날짜/금액/상호명/분류 추출 → 폼에 제안값으로 채움(항상 사용자가
   // 확인 후 저장). 폼 안의 "영수증으로 채우기" 버튼과, 가계부 페이지의 촬영 버튼(아래 자동 실행
@@ -907,29 +893,32 @@ const TransactionForm = forwardRef(function TransactionForm({
     if (!showMemberSplit) return;
     if (editing && initialSettlementSplit === undefined) return; // 수정 화면: 기존 분담 내역 도착 대기
     splitInitRef.current = true;
-    // 항목별로 체크된 멤버가 저장돼 있으면(initial.items[i].members) 그 항목의 체크 상태를 그대로
-    // 복원한다. items 는 로드 시 그대로 state 로 들어가 있어 순서/개수가 initial.items 와 같다.
+    // 항목별 참여 멤버(initial.items[i].members)가 저장돼 있으면 그 체크 상태를 복원,
+    // 없는 예전 기록은 저장된 분담 멤버를 첫 행에 체크
     const hasPerItemSplit = editing && Array.isArray(initial?.items) && initial.items.some((it) => Array.isArray(it.members));
-    if (hasPerItemSplit) {
-      setItems((prev) => prev.map((it, i) => {
-        const saved = initial.items[i];
-        if (!saved || !Array.isArray(saved.members)) return it;
-        // 저장된 금액은 고정이 아닌 보류 스냅샷으로 복원(그대로 보이되, 다른 멤버를 수정하면 자동 재계산)
-        const memberChecked = {};
-        const checkedIds = new Set(saved.members.map((r) => r.member_id));
-        for (const m of settlementMembers) memberChecked[m.id] = checkedIds.has(m.id);
-        const amounts = redistributeOrphans(saved.members, settlementMembers, memberChecked, itemTotalOf(it));
-        return { ...it, memberChecked, memberAmountOverride: {}, memberHeld: { total: itemTotalOf(it), amounts } };
-      }));
-      return;
+    const savedRows = initialSettlementSplit || [];
+    if (!hasPerItemSplit && !savedRows.length) return; // 신규이거나 저장된 분담이 없으면 기본값(전원 체크) 유지
+    const nextItems = items.map((it, i) => {
+      const ids = hasPerItemSplit
+        ? (Array.isArray(initial.items[i]?.members) ? new Set(initial.items[i].members.map((r) => r.member_id)) : null)
+        : (i === 0 ? new Set(savedRows.map((r) => r.member_id)) : null);
+      if (!ids) return it;
+      const memberChecked = {};
+      for (const m of settlementMembers) memberChecked[m.id] = ids.has(m.id);
+      return { ...it, memberChecked };
+    });
+    setItems(nextItems);
+    // 저장된 멤버별 금액(결제 건 전체)은 보류 스냅샷으로 복원 — 그룹에서 내보낸 멤버의 몫은 남은 참여 멤버에게 다시 나눔
+    if (savedRows.length) {
+      const t = Math.round(nextItems.reduce((acc, it) => acc + lineTotal(it), 0));
+      const joined = {};
+      for (const it of nextItems) for (const m of settlementMembers) if (it.memberChecked?.[m.id] !== false) joined[m.id] = true;
+      const memberChecked = {};
+      for (const m of settlementMembers) memberChecked[m.id] = !!joined[m.id];
+      const amounts = redistributeOrphans(savedRows.filter((r) => joined[r.member_id] || !settlementMembers.some((m) => m.id === r.member_id)), settlementMembers, memberChecked, t);
+      setSplitHeld({ total: t, amounts });
     }
-    if (!initialSettlementSplit?.length) return; // 신규이거나 저장된 분담이 없으면 기본값(전원 체크) 유지
-    // 이 기능 이전에 저장된 기록(항목별 체크 정보가 없음): 기존처럼 첫 행에만 전체 분담을 복원
-    const memberChecked = {};
-    const checkedIds = new Set(initialSettlementSplit.map((r) => r.member_id));
-    for (const m of settlementMembers) memberChecked[m.id] = checkedIds.has(m.id);
-    setItems((prev) => prev.map((it, i) => (i === 0 ? { ...it, memberChecked, memberAmountOverride: {}, memberHeld: { total: itemTotalOf(it), amounts: redistributeOrphans(initialSettlementSplit, settlementMembers, memberChecked, itemTotalOf(it)) } } : it)));
-  }, [showMemberSplit, initialSettlementSplit, editing]);
+  }, [showMemberSplit, initialSettlementSplit, editing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rowsTotal = items.reduce((s, it) => s + lineTotal(it), 0);
   // 정산 기록의 합계는 행 금액의 합으로 자동 계산되지만 직접 고쳐 적을 수 있다(예: 대상 합 40,000원에
@@ -1118,15 +1107,9 @@ const TransactionForm = forwardRef(function TransactionForm({
     if (total < 0) { showToast('합계 금액이 음수입니다'); return; }
     if (transferMembers && !transferMemberId) return setError('멤버를 선택하세요.');
     if (isTransfer && feeEnabled && !(Number(feeAmount) > 0)) return setError('수수료 금액을 입력하세요.');
-    const aggregateSplit = showMemberSplit ? (() => {
-      const totals = {};
-      for (const it of items) {
-        for (const r of memberRowsFor(it, settlementMembers, itemTotalOf(it))) {
-          if (r.checked) totals[r.id] = (totals[r.id] || 0) + r.amount;
-        }
-      }
-      return Object.entries(totals).map(([id, amount]) => ({ member_id: Number(id), amount }));
-    })() : null;
+    const aggregateSplit = showMemberSplit
+      ? totalSplitRows(items, settlementMembers, Math.round(total), splitPinned, splitHeld).map((r) => ({ member_id: r.id, amount: r.amount }))
+      : null;
     if (showMemberSplit && !aggregateSplit.length) return setError('정산에 참여할 멤버를 1명 이상 선택하세요.');
     setBusy(true);
 
@@ -1206,9 +1189,8 @@ const TransactionForm = forwardRef(function TransactionForm({
           ...(it.currencyMeta?.input_currency ? { input_currency: it.currencyMeta.input_currency, input_amount: it.currencyMeta.input_amount, fx_rate: it.currencyMeta.fx_rate } : {}),
         };
         if (!showMemberSplit) return base;
-        const members = memberRowsFor(it, settlementMembers, itemTotalOf(it))
-          .filter((r) => r.checked)
-          .map((r) => ({ member_id: r.id, amount: r.amount }));
+        // 항목별로는 참여 멤버만(금액은 결제 건 전체 기준으로 aggregateSplit 에 저장)
+        const members = settlementMembers.filter((m) => it.memberChecked?.[m.id] !== false).map((m) => ({ member_id: m.id }));
         return { ...base, members };
       });
     const payload = {
@@ -1602,9 +1584,6 @@ const TransactionForm = forwardRef(function TransactionForm({
             onRemove={() => removeItem(idx)}
             onToggleExpand={() => toggleItemExpand(idx)}
             onToggleMember={(mid) => toggleItemMember(idx, mid)}
-            onMemberAmount={(mid, v) => setItemMemberAmount(idx, mid, v)}
-            onMemberRestore={(snap) => restoreItemMembers(idx, snap)}
-            onMemberUnpin={(mid, rows) => unpinItemMember(idx, mid, rows)}
             onFromSource={(v) => updateItem(idx, { fromSourceId: v })}
             onToSource={(v) => updateItem(idx, { toSourceId: v })}
           />
@@ -1635,7 +1614,15 @@ const TransactionForm = forwardRef(function TransactionForm({
         {isTransfer ? <div style={{ marginTop: 6, borderTop: '1px dashed var(--k-bd-cfccd4)' }} /> : (
         <div style={{ display: 'grid', gridTemplateColumns: tableCols, gap: 8, alignItems: 'center', padding: '8px 0 0', marginTop: 6, borderTop: '1px dashed var(--k-bd-cfccd4)' }}>
           <span style={{ fontSize: 13.5, fontWeight: 400, color: 'var(--k-tx-8b8798)' }}>합계</span>
-          {showMemberSplit && <span />}
+          {/* 정산 분담: 항목 행 화살표와 같은 열 — 누르면 결제 건 전체 기준 멤버별 금액 */}
+          {showMemberSplit && (
+            <button
+              type="button" aria-label="멤버별 금액 펼치기" onClick={() => setSplitOpen((v) => !v)} className="ro-allow"
+              style={{ width: 20, height: 20, border: 'none', background: 'transparent', color: 'var(--k-tx-8b8798)', cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', transform: splitOpen ? 'rotate(180deg)' : 'rotate(0deg)' }}
+            >
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9" /></svg>
+            </button>
+          )}
           {!isTransfer && !isSettlement && <span />}
           {isSettlement ? (
             <input
@@ -1650,6 +1637,50 @@ const TransactionForm = forwardRef(function TransactionForm({
           )}
         </div>
         )}
+        {showMemberSplit && splitOpen && (() => {
+          const t = Math.round(total);
+          const rows = totalSplitRows(items, settlementMembers, t, splitPinned, splitHeld);
+          return (
+            <div style={{ padding: '4px 0 2px 14px' }}>
+              {rows.map((m) => {
+                const typing = splitFocus === m.id && splitDraft !== '';
+                return (
+                  <div key={m.id} style={{ display: 'grid', gridTemplateColumns: '1fr 84px', gap: 8, alignItems: 'center', padding: '2px 0' }}>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0, fontSize: 11.5, color: 'var(--k-tx-6c6779)' }}>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.name}</span>
+                      {m.isOwner && <span style={{ flex: 'none', fontSize: 8, fontWeight: 700, color: '#FF3B5C', background: 'linear-gradient(90deg,#FDE2E8,#FFE9D6)', borderRadius: 999, padding: '1px 6px' }}>총무</span>}
+                    </span>
+                    <input
+                      type="text" inputMode="numeric" readOnly={readOnly}
+                      value={splitFocus === m.id ? (splitDraft === '' ? '' : Number(splitDraft).toLocaleString('ko-KR')) : Number(m.amount).toLocaleString('ko-KR')}
+                      placeholder={splitFocus === m.id ? Number(m.amount).toLocaleString('ko-KR') : undefined}
+                      onFocus={() => { splitSnapRef.current = { pinned: splitPinned, held: splitHeld }; setSplitFocus(m.id); setSplitDraft(''); }}
+                      onChange={(e) => {
+                        const v = e.target.value.replace(/[^0-9]/g, '');
+                        setSplitDraft(v);
+                        // 입력할 때마다 이 멤버를 그 금액으로 고정하고 나머지 자동 재계산 / 다 지우면 포커스 전 상태로
+                        if (v !== '') { setSplitPinned((p) => ({ ...p, [m.id]: Math.max(0, Number(v) || 0) })); setSplitHeld(null); }
+                        else if (splitSnapRef.current) { setSplitPinned(splitSnapRef.current.pinned); setSplitHeld(splitSnapRef.current.held); }
+                      }}
+                      onBlur={() => {
+                        // 아무것도 입력하지 않고 나가면 금액은 그대로 두고 고정만 해제(지금 금액 전체를 보류 스냅샷으로)
+                        if (splitDraft === '') {
+                          const amounts = {}; rows.forEach((r) => { amounts[r.id] = r.amount; });
+                          setSplitPinned((p) => { const n = { ...p }; delete n[m.id]; return n; });
+                          setSplitHeld({ total: t, amounts });
+                        }
+                        setSplitFocus(null); setSplitDraft('');
+                      }}
+                      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                      // 직접 입력한(고정) 금액은 먹색, 자동 계산 금액은 회색
+                      style={{ width: '100%', border: 'none', background: 'transparent', fontFamily: 'inherit', fontSize: 11.5, fontWeight: (m.pinned || typing) ? 700 : 400, color: (m.pinned || typing) ? 'var(--k-tx-191722)' : 'var(--k-tx-8b8798)', textAlign: 'right', outline: 'none', minWidth: 0, padding: 0 }}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })()}
         {/* 할부 기록: 합계 밑에 "{누적 결제 금액}/{총 금액} 원 결제"(이 회차는 지금 입력 중인 합계로 계산) */}
         {initial?.installment_total && installmentParts?.length ? (() => {
           const others = installmentParts.filter((p) => p.id !== initial.id);
