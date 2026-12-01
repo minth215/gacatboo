@@ -10,6 +10,7 @@ const EVENT_LABELS = {
   group_invite: '그룹 초대',
   settlement_request: '그룹 정산 요청',
   recurring_registered: '반복 항목 등록',
+  co_leader_assigned: '공동 총무 지정',
 };
 
 function Toggle({ on, onClick, disabled, label }) {

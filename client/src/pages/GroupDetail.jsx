@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams, Navigate } from 'react-router-dom';
 import { Bar } from 'react-chartjs-2';
 import { db } from '../lib/db.js';
 import { useAuth } from '../lib/auth.jsx';
@@ -11,6 +11,9 @@ import PageHeader from '../components/PageHeader.jsx';
 import Spinner from '../components/Spinner.jsx';
 import SubscriptionGroup, { DepositsTab, SettlementTab } from './SubscriptionGroup.jsx';
 import PooledFundGroup from './PooledFundGroup.jsx';
+
+// 공동 총무(정산 그룹)인데 정산 수단을 아직 정하지 않았는지
+export const needsSettleSource = (group, me) => !!group && group.category === '정산' && !!me && me.role !== 'owner' && !!me.co_leader && !me.pending && !me.settle_source_id;
 
 export default function GroupDetail() {
   const { id } = useParams();
@@ -29,6 +32,10 @@ export default function GroupDetail() {
 
   if (!group) return <Spinner />;
 
+  // 공동 총무로 지정됐는데 정산 수단이 없으면: 그룹의 다른 메뉴 대신 "내 정보"에서 먼저 지정
+  const meRow = members.find((m) => m.user_id === user.id);
+  if (needsSettleSource(group, meRow)) return <Navigate to={`/groups/${gid}/me`} replace state={{ forceSettle: true }} />;
+
   const isOwner = group.owner_id === user.id;
   const myMember = members.find((m) => m.user_id === user.id && !m.pending);
   const leaderName = leaderLabel(group.category);
@@ -37,7 +44,7 @@ export default function GroupDetail() {
     <PageHeader title={group.name} flat right={(isOwner || myMember) && (
       // 총무/총대: "내 정보 / 그룹 정보" 드롭다운, 일반 멤버: 바로 내 멤버 정보 수정(닉네임·출금 수단·탈퇴)
       <div style={{ position: 'relative' }}>
-      <button className="tb-icon-btn" onClick={() => (isOwner ? setGearOpen((v) => !v) : nav(`/groups/${gid}/me`))} aria-label={isOwner ? '설정 메뉴' : '멤버 정보 수정'}>
+      <button className="tb-icon-btn" onClick={() => (isOwner ? setGearOpen((v) => !v) : nav(`/groups/${gid}/me`))} aria-label={isOwner ? '설정 메뉴' : '내 정보'}>
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <circle cx="12" cy="12" r="3" />
           <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />

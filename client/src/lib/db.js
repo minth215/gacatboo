@@ -774,6 +774,8 @@ export const db = {
       ...(payload.exclude_performance !== undefined ? { exclude_performance: !!payload.exclude_performance } : {}),
       // 온누리 가맹점(0086) — 폼이 값을 보낼 때만(차감액은 아래에서 계산)
       ...(payload.onnuri !== undefined ? await this.onnuriFields(!!payload.onnuri) : {}),
+      // 다른 사람(공동 총무) 결제를 대신 입력: 온누리 차감 원천은 그 사람의 디지털 온누리(0124)
+      ...(payload.onnuri && payload.onnuri_source_id !== undefined ? { onnuri_source_id: payload.onnuri_source_id } : {}),
       // 결제 대금 기록의 카드·청구 기간(0090·0091) — 폼이 값을 보낼 때만
       ...(payload.card_bill_source_id !== undefined ? {
         card_bill_source_id: payload.card_bill_source_id, card_bill_period_start: payload.card_bill_period_start ?? null, card_bill_period_end: payload.card_bill_period_end ?? null,
@@ -1194,6 +1196,12 @@ export const db = {
       } catch (e) { errors.push(`${m.nickname}: ${e.message}`); }
     }
     return { group: g, errors };
+  },
+  // 공동 총무별 정산 수단(0124) — [{ member_id, settle_source_id, settle_onnuri, onnuri_source_id }]
+  async groupCoLeaderSettleInfo(groupId) {
+    const { data, error } = await supabase.rpc('group_co_leader_settle_info', { p_group_id: groupId });
+    if (error) throw new Error(error.message);
+    return data || [];
   },
   // 공동 총무: 정산(입금)받을 내 원천(0123)
   async setMySettleSource(memberId, sourceId) {

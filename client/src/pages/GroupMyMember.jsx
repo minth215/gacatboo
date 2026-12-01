@@ -17,6 +17,9 @@ export default function GroupMyMember() {
   const gid = Number(id);
   const nav = useNavigate();
   const { user } = useAuth();
+  const [toast, setToast] = useState('');
+  const [toastKey, setToastKey] = useState(0);
+  const showToast = (m) => { setToast(m); setToastKey((k) => k + 1); };
   const [group, setGroup] = useState(null);
   const [me, setMe] = useState(null);
   const [tree, setTree] = useState([]);
@@ -38,7 +41,7 @@ export default function GroupMyMember() {
         nickname: owner ? (m.owner_nickname || m.nickname || '') : (m.self_nickname || m.owner_nickname || m.nickname || ''),
         sourceId: m.withdraw_source_id ? String(m.withdraw_source_id) : (settle ? String(settle.id) : ''),
         // 공동 총무: 정산받을 원천(비어 있으면 주 정산 수단)
-        settleSourceId: m.settle_source_id ? String(m.settle_source_id) : (settle ? String(settle.id) : ''),
+        settleSourceId: m.settle_source_id ? String(m.settle_source_id) : '',
         // 공금 그룹의 공금 통장은 기본값 없이 직접 선택
         depositSourceId: sb?.deposit_source_id ? String(sb.deposit_source_id) : (owner && settle && g.category !== '공금' ? String(settle.id) : ''),
       });
@@ -49,6 +52,8 @@ export default function GroupMyMember() {
   const isOwner = group?.owner_id === user.id;
   const isPooled = group?.category === '공금';
   const isCoLeader = !!me?.co_leader && me?.role !== 'owner' && group?.category === '정산';
+  // 공동 총무로 지정됐는데 정산 수단이 없어 그룹 대신 여기로 온 경우(그룹 상세 진입 시 자동 이동)
+  const forceSettle = isCoLeader && !me?.settle_source_id;
   const flatOf = () => tree.flatMap((t) => [t, ...(t.children || [])]);
   // 총무/총대 저장: 닉네임·출금 수단은 내 멤버 행, 입금 수단은 그룹 설정(공금 그룹은 공금 통장)
   const saveOwner = async () => {
@@ -73,13 +78,14 @@ export default function GroupMyMember() {
     try {
       await db.updateMyGroupMember(me.id, { nickname: form.nickname.trim(), sourceId: form.sourceId, applyPast });
       if (isCoLeader && String(me.settle_source_id || '') !== form.settleSourceId) await db.setMySettleSource(me.id, form.settleSourceId || null);
-      nav(-1);
+      // 정산 수단을 정하러 들어온 경우: 그룹 상세로
+      if (forceSettle) nav(`/groups/${gid}`, { replace: true }); else nav(-1);
     } catch (e) { alert(e.message); setBusy(false); }
   };
   const save = () => {
     if (!form.nickname.trim()) return alert('닉네임을 입력하세요.');
     if (busy) return;
-    if (isCoLeader && !form.settleSourceId) return alert('정산 수단을 선택하세요.');
+    if (isCoLeader && !form.settleSourceId) { showToast('정산 수단을 선택해 주세요'); return; }
     if (sourceChanged && form.sourceId) { setAskPast(true); return; }
     doSave(false);
   };
@@ -96,7 +102,8 @@ export default function GroupMyMember() {
 
   return (
     <div style={{ padding: '44px 0 24px' }}>
-      <PageHeader title={isOwner ? '내 정보' : '멤버 정보 수정'} flat right={!isOwner && (
+      {/* 정산 수단을 정하기 전에는 그룹으로 돌아가지 않고 그룹 목록으로 */}
+      <PageHeader title="내 정보" flat onBack={forceSettle ? () => nav('/groups', { replace: true }) : undefined} right={!isOwner && (
         // 그룹 탈퇴(나가기)
         <button className="tb-icon-btn" onClick={() => setLeaveOpen(true)} aria-label="그룹 탈퇴" disabled={busy}>
           <svg width="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -177,6 +184,7 @@ export default function GroupMyMember() {
           </div>
         </div>
       )}
+      {toast && <div key={toastKey} className="settle-toast">{toast}</div>}
     </div>
   );
 }

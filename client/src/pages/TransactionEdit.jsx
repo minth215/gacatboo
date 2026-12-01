@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams, useLocation, Navigate } from 'react-router-dom';
+import { needsSettleSource } from './GroupDetail.jsx';
 import { db } from '../lib/db.js';
 import { useAuth } from '../lib/auth.jsx';
 import { isSubscription, isSettlement, isPooledFund } from '../lib/format.js';
@@ -285,7 +286,7 @@ export default function TransactionEdit() {
     : (myMember ? [myMember] : []);
   const depositTargets = amCoLeader && !isOwner ? recentExpenses.filter((t) => Number(t.payer_member_id) === myRow?.id) : recentExpenses;
   // 결제자 선택(공동 총무가 한 명이라도 있는 정산 그룹 결제 내역): 총무는 총무·공동 총무 중, 공동 총무는 본인만
-  const coLeaders = members.filter((m) => m.co_leader && m.role !== 'owner');
+  const coLeaders = members.filter((m) => m.co_leader && m.role !== 'owner').map((m) => ({ ...m, ...(settleInfo[m.id] || {}) }));
   const payerMembers = (isGroupExpense && isSettlement(group?.category) && coLeaders.length)
     ? (group?.owner_id === user.id ? [members.find((m) => m.role === 'owner'), ...coLeaders].filter(Boolean) : (myRow ? [myRow] : []))
     : undefined;
@@ -297,6 +298,13 @@ export default function TransactionEdit() {
   const currentGroupId = isGroupKind ? groupId : (initial?.group_id || null);
   const showConvertBtn = editing && !!initial && !viewOnly && !isDeposit && !isPooledTransfer && !(!isGroupKind && initial?.origin_type);
   const [convertOpen, setConvertOpen] = useState(false);
+  // 공동 총무별 정산 수단·온누리 정보(총무가 공동 총무 결제를 대신 입력할 때 원천 자동 지정)
+  const [settleInfo, setSettleInfo] = useState({});
+  useEffect(() => {
+    const gidForInfo = isGroupExpense && group && isSettlement(group.category) ? group.id : null;
+    if (!gidForInfo) return;
+    db.groupCoLeaderSettleInfo(gidForInfo).then((rows) => setSettleInfo(Object.fromEntries(rows.map((r) => [r.member_id, r])))).catch(() => {});
+  }, [isGroupExpense, group?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const [convertGroups, setConvertGroups] = useState(null);
   const openConvert = () => {
     setConvertOpen(true);
@@ -365,6 +373,9 @@ export default function TransactionEdit() {
     else if (initial.group_id) path = `/new?group=${initial.group_id}${isSettlement(group?.category) ? '&kind=expense' : ''}`;
     nav(path, { state: { favorite: snapshot, toast: '복사되었습니다', closeTo: -2 } });
   };
+
+  // 공동 총무인데 정산 수단을 아직 정하지 않았으면 그 그룹의 기록 대신 "내 정보"로
+  if (group && needsSettleSource(group, myRow)) return <Navigate to={`/groups/${group.id}/me`} replace state={{ forceSettle: true }} />;
 
   return (
     <div style={{ padding: '44px 0 32px' }}>

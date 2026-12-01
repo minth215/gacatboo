@@ -816,7 +816,9 @@ const TransactionForm = forwardRef(function TransactionForm({
   // 디지털 온누리 잔액(첫 세부 항목)이 0원 이하면 표시하지 않음(이미 온누리 가맹점으로 저장된 기록 수정은 예외)
   const onnuriTopIds = sources.filter((t) => t.group_type === 'onnuri').map((t) => t.id);
   const onnuriItem = onnuriTopIds.map((tid) => sourcesFlat.find((s) => s.parent_id === tid)).find(Boolean);
-  const showOnnuri = type === 'expense' && !isTransfer && !!selectedSourceItem?.onnuri_linked
+  // 다른 사람(공동 총무) 결제를 대신 입력하면: 그 사람의 정산 수단이 디지털 온누리 연결 카드일 때만
+  const payerOther = payerIsOther ? payerMembers.find((m) => String(m.id) === String(payerId)) : null;
+  const showOnnuri = payerIsOther ? (type === 'expense' && !!payerOther?.settle_onnuri) : type === 'expense' && !isTransfer && !!selectedSourceItem?.onnuri_linked
     && (selectedItemTop?.group_type === 'credit' || selectedItemTop?.group_type === 'check')
     && (Number(onnuriItem?.current_balance) > 0 || !!initial?.onnuri);
   // 환전 시점 환율: 고른 원천(카드면 연결 계좌)이 "환전 시점" 환율의 보조 화폐 원천이면, 그 화폐로 입력한 지출은
@@ -1236,7 +1238,11 @@ const TransactionForm = forwardRef(function TransactionForm({
       } : {}),
       ...(aggregateSplit ? { aggregateSplit } : {}),
       ...(transferMembers ? { transferMemberId } : {}),
-      ...(payerIsOther ? { source_id: null, source_name: '' } : {}),
+      // 다른 사람 결제: 원천은 그 사람의 정산 수단(이름은 그 사람에게만 보임), 온누리 차감도 그 사람 원천
+      ...(payerIsOther ? (() => {
+        const pm = payerMembers.find((m) => String(m.id) === String(payerId));
+        return { source_id: pm?.settle_source_id || null, source_name: '', ...(onnuriOn && pm?.settle_onnuri ? { onnuri_source_id: pm.onnuri_source_id || null } : {}) };
+      })() : {}),
       // 결제자(총무 포함 항상 지정 — 0122): 회원이면 그 사람 가계부, 외부 멤버면 누구 가계부에도 안 잡힘
       ...(payerMembers?.length && payerId ? (() => {
         const pm = payerMembers.find((m) => String(m.id) === String(payerId));
