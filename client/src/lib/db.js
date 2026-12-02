@@ -1197,6 +1197,17 @@ export const db = {
     }
     return { group: g, errors };
   },
+  // 내가 받은 그룹 초대(수락/거절 전, 0125) — 그룹 페이지 초대 카드
+  async listMyPendingInvites() {
+    const { data, error } = await supabase.rpc('my_pending_group_invites');
+    if (error) throw new Error(error.message);
+    return data || [];
+  },
+  // 그룹 페이지에서 응답한 초대: 그 초대의 알림 카드에도 응답 표시(알림 페이지와 같은 상태로)
+  async markInviteNotificationsResponded(memberId, response) {
+    await supabase.from('notifications').update({ invite_response: response, read_at: new Date().toISOString() })
+      .eq('event_key', 'group_invite').eq('data->>member_id', String(memberId)).is('invite_response', null);
+  },
   // 공동 총무별 정산 수단(0124) — [{ member_id, settle_source_id, settle_onnuri, onnuri_source_id }]
   async groupCoLeaderSettleInfo(groupId) {
     const { data, error } = await supabase.rpc('group_co_leader_settle_info', { p_group_id: groupId });

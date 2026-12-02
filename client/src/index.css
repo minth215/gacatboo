@@ -379,6 +379,15 @@ html.theme-dark .btn-ink-pill:hover { background: #E2DFE8; }
 /* 가계부 날짜 묶음: 묶음 자체는 배경/그림자 없이 각 행(카드)이 흰 배경·그림자를 가짐.
    행 경계에서 자르지 않아 밀린 카드는 왼쪽 화면 끝까지 이어지고, 오른쪽엔 페이지 배경이 보임. */
 .tx-daygroup .swipe-wrap { margin: 0; border-radius: 0; overflow: visible; }
+/* 그룹 초대 카드: 코랄핑크·주황 그라데이션 테두리가 돌아감 */
+.invite-glow { position: relative; border-radius: 20px; padding: 2px; margin-bottom: 12px; overflow: hidden; isolation: isolate; }
+.invite-glow::before {
+  content: ''; position: absolute; left: 50%; top: 50%; width: 160%; aspect-ratio: 1; z-index: -1;
+  background: conic-gradient(from 0deg, #FF3B5C, #FF9F43, #FFD0A8, #FF9F43, #FF3B5C);
+  transform: translate(-50%, -50%) rotate(0deg); animation: inviteSpin 3s linear infinite;
+}
+.invite-glow > .group-card { margin-bottom: 0; border-radius: 18px; box-shadow: none; }
+@keyframes inviteSpin { to { transform: translate(-50%, -50%) rotate(360deg); } }
 .group-swipe .swipe-wrap { margin-bottom: 12px; border-radius: 20px; overflow: visible; clip-path: inset(-20px 0 -20px 0); }
 .group-swipe .group-card { margin-bottom: 0; }
 .tx-swipe-actions { display: flex; align-items: center; gap: 8px; padding-left: 8px; transition: opacity .2s; }

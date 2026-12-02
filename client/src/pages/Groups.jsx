@@ -8,6 +8,7 @@ import GroupFilterSheet from '../components/GroupFilterSheet.jsx';
 import { loadPrefs } from '../lib/prefs.js';
 import SwipeRow from '../components/SwipeRow.jsx';
 import { InviteButton } from '../components/MemberPicker.jsx';
+import { useInviteAccept } from '../components/InviteAcceptModal.jsx';
 
 export default function Groups() {
   const nav = useNavigate();
@@ -61,10 +62,26 @@ export default function Groups() {
   const onSearchIcon = () => { if (searchOpen) searchRef.current?.focus(); else openSearch(); };
   const onFilterClick = () => setFilterOpen((v) => !v);
 
+  // 받은 그룹 초대(수락/거절 전): 목록 맨 위에 초대 카드로
+  const [invites, setInvites] = useState([]);
+  const [inviteBusy, setInviteBusy] = useState(null);
   const load = useCallback(() => {
     setLoading(true);
+    db.listMyPendingInvites().then(setInvites).catch(() => setInvites([]));
     db.listGroups(user.id).then(setGroups).catch(() => setGroups([])).finally(() => setLoading(false));
   }, [user.id]);
+  const [openAccept, acceptEl] = useInviteAccept({
+    onAccepted: (memberId) => { db.markInviteNotificationsResponded(memberId, 'accepted').catch(() => {}); load(); },
+  });
+  const declineInvite = async (inv) => {
+    if (inviteBusy) return;
+    setInviteBusy(inv.member_id);
+    try {
+      await db.respondToGroupInvite(inv.member_id, false);
+      db.markInviteNotificationsResponded(inv.member_id, 'declined').catch(() => {});
+      setInvites((xs) => xs.filter((x) => x.member_id !== inv.member_id));
+    } catch (e) { alert(e.message); } finally { setInviteBusy(null); }
+  };
   useEffect(() => { load(); }, [load]);
   useEffect(() => { db.listGroupCategories().then(setGroupCats).catch(() => setGroupCats([])); }, []);
 
@@ -115,9 +132,31 @@ export default function Groups() {
         />
       )}
 
+      {/* 초대받은 그룹: 다른 그룹 카드와 같은 모양 + 돌아가는 코랄핑크·주황 테두리, 수락/거절 */}
+      {!loading && invites.map((inv) => (
+        <div key={`inv${inv.member_id}`} className="invite-glow">
+          <div className="group-card" style={{ display: 'flex', gap: 12, alignItems: 'center', cursor: 'default' }}>
+            <span style={{ width: 38, height: 38, borderRadius: 12, background: inv.color || 'transparent', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 16.5, flex: 'none' }}>{inv.category_emoji || '💸'}</span>
+            <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 5 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', minWidth: 0 }}>
+                <span style={{ fontSize: 13.75, fontWeight: 700, color: 'var(--k-tx-191722)' }}>{inv.name}</span>
+                <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--k-tx-6c6779)', background: 'var(--k-bg-f4f2f0)', borderRadius: 999, padding: '2px 8px' }}>{inv.category}</span>
+              </div>
+              <span style={{ fontSize: 11, color: 'var(--k-tx-8b8798)' }}>그룹에 초대되었어요</span>
+            </div>
+            <div style={{ display: 'flex', gap: 6, flex: 'none' }}>
+              <button type="button" className="btn-ink-pill" style={{ height: 30, width: 56, marginTop: 0, fontSize: 12 }} disabled={inviteBusy === inv.member_id} onClick={() => openAccept(inv.member_id)}>수락</button>
+              <button type="button" className="btn-ink-pill" style={{ height: 30, width: 56, marginTop: 0, fontSize: 12, background: 'var(--k-bg-f4f2f0)', color: 'var(--k-tx-6c6779)' }} disabled={inviteBusy === inv.member_id} onClick={() => declineInvite(inv)}>거절</button>
+            </div>
+          </div>
+        </div>
+      ))}
+      {acceptEl}
+
       {loading ? (
         <Spinner />
       ) : filteredGroups.length === 0 ? (
+        invites.length ? null :
         <div className="empty empty-center-notabs">
           {groups.length === 0 ? '아직 참여 중인 그룹이 없습니다.' : '조건에 맞는 그룹이 없습니다.'}
         </div>

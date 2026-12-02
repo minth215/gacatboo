@@ -165,13 +165,15 @@ export default function Notifications() {
           const isLatestInvite = r.event_key === 'group_invite' && latestInviteId[r.data?.member_id] === r.id;
           const responseLabel = r.invite_response === 'accepted' ? '수락했어요' : r.invite_response === 'declined' ? '거절했어요'
             : (isLatestInvite && invite?.status === 'active') ? (invite.linked_to_me ? '수락했어요' : '거절했어요') : null;
+          const pendingInvite = r.event_key === 'group_invite' && !!r.data?.member_id && !r.invite_response && isLatestInvite && (!invite || invite.status === 'pending');
           return (
           // 가계부 카드와 같은 스와이프: 카드 자체가 밀리고 그 자리엔 페이지 배경 위 삭제 버튼만 보임
           <div key={r.id} className="tx-daygroup" style={{ marginTop: i === 0 ? 0 : 10 }}>
             <DayCardRow
               index={0} count={1} clickable
               isOpen={openId === r.id} onOpenChange={(open) => setOpenId(open ? r.id : null)}
-              onTap={() => openRow(r)} onDelete={() => removeRow(r)}
+              // 수락/거절하기 전의 초대장은 삭제 불가(스와이프 없음)
+              onTap={() => openRow(r)} onDelete={pendingInvite ? undefined : () => removeRow(r)}
               background={r.read_at ? 'var(--k-bg-fff)' : 'var(--k-unread-bg)'}
             >
               {/* 제목/내용은 이모지와 세로 가운데 정렬(모든 카드 동일). 초대 카드는 그 아래에 수락/거절 버튼·상태 줄이
