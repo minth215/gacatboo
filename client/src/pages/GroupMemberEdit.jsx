@@ -57,6 +57,14 @@ export default function GroupMemberEdit() {
       // 회원 연결/해제(외부 멤버의 표시용 아이디)가 바뀌었을 때만 함께 저장
       const extChanged = form.ext !== (member.external_username || '');
       await db.updateMember(mid, gid, { ...form, contact: member.contact || '', ...(extChanged ? { external_username: form.ext } : {}) });
+      // 공동 총무가 생기면 총무도 송금 수단이 필요 — 비어 있으면 그룹의 정산 수단과 같은 원천으로
+      if (form.co_leader && !member.co_leader) {
+        const ownerRow = allMembers.find((x) => x.role === 'owner');
+        if (ownerRow && !ownerRow.withdraw_source_id) {
+          const sub = await db.getSubscription(gid).catch(() => null);
+          if (sub?.deposit_source_id) await db.updateOwnerMember(gid, user.id, { withdraw_source_id: sub.deposit_source_id }).catch(() => {});
+        }
+      }
       // 회원 멤버를 공동 총무로 새로 지정하면 알림(정산 수단 설정 안내) — 그룹으로 들어가면 "내 정보"로 이동해 지정
       if (form.co_leader && !member.co_leader && member.user_id && !member.pending) {
         const vars = { group_name: group.name || '', group_id: gid };

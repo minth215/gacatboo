@@ -28,18 +28,23 @@ export default function GroupMyMember() {
   const [askPast, setAskPast] = useState(false); // 과거 입금 내역 원천 일괄 변경 확인
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [sub, setSub] = useState(null);
+  const [hasCo, setHasCo] = useState(false); // 정산 그룹에 공동 총무가 있는지(총무도 송금 수단 필요)
 
   useEffect(() => {
     Promise.all([db.getGroup(gid), db.listSources(), db.getSubscription(gid).catch(() => null)]).then(([{ group: g, members }, { tree: t }, sb]) => {
       const m = members.find((x) => x.user_id === user.id);
       if (!m) { alert('그룹 멤버가 아닙니다.'); nav(-1); return; }
       setGroup(g); setMe(m); setTree(t); setSub(sb);
+      setHasCo(members.some((x) => x.co_leader && x.role !== 'owner'));
       const owner = g.owner_id === user.id;
       // 비어 있으면 주 정산 수단을 기본으로
       const settle = primarySettleSource(t.flatMap((x) => [x, ...(x.children || [])]));
       setForm({
         nickname: owner ? (m.owner_nickname || m.nickname || '') : (m.self_nickname || m.owner_nickname || m.nickname || ''),
-        sourceId: m.withdraw_source_id ? String(m.withdraw_source_id) : (settle ? String(settle.id) : ''),
+        // 송금 수단: 저장된 값 → 총무는 그룹의 정산 수단과 같은 원천 → 주 정산 수단
+        sourceId: m.withdraw_source_id ? String(m.withdraw_source_id)
+          : (owner && g.category === '정산' && sb?.deposit_source_id) ? String(sb.deposit_source_id)
+          : (settle ? String(settle.id) : ''),
         // 공동 총무: 정산받을 원천(비어 있으면 주 정산 수단)
         settleSourceId: m.settle_source_id ? String(m.settle_source_id) : '',
         // 공금 그룹의 공금 통장은 기본값 없이 직접 선택
@@ -51,6 +56,8 @@ export default function GroupMyMember() {
   if (!form) return <Spinner />;
   const isOwner = group?.owner_id === user.id;
   const isPooled = group?.category === '공금';
+  // 정산 그룹에 공동 총무가 있으면 총무도 송금 수단(공동 총무 결제를 정산할 때 내 쪽 원천)
+  const ownerNeedsSend = group?.category === '정산' && hasCo;
   const isCoLeader = !!me?.co_leader && me?.role !== 'owner' && group?.category === '정산';
   // 공동 총무로 지정됐는데 정산 수단이 없어 그룹 대신 여기로 온 경우(그룹 상세 진입 시 자동 이동)
   const forceSettle = isCoLeader && !me?.settle_source_id;
@@ -59,10 +66,10 @@ export default function GroupMyMember() {
   const saveOwner = async () => {
     if (!form.nickname.trim()) return alert('닉네임을 입력하세요.');
     if (!form.depositSourceId) return alert(isPooled ? '공금 통장을 선택하세요.' : '정산 수단을 선택하세요.');
-    if (isPooled && !form.sourceId) return alert('출금 수단을 선택하세요.');
+    if ((isPooled || ownerNeedsSend) && !form.sourceId) { showToast('송금 수단을 선택해 주세요'); return; }
     setBusy(true);
     try {
-      await db.updateOwnerMember(gid, user.id, { nickname: form.nickname.trim(), ...(isPooled ? { withdraw_source_id: form.sourceId ? Number(form.sourceId) : null } : {}) });
+      await db.updateOwnerMember(gid, user.id, { nickname: form.nickname.trim(), ...((isPooled || ownerNeedsSend) ? { withdraw_source_id: form.sourceId ? Number(form.sourceId) : null } : {}) });
       if (String(sub?.deposit_source_id || '') !== form.depositSourceId) {
         const src = flatOf().find((x) => String(x.id) === form.depositSourceId);
         await db.upsertSubscription(gid, { deposit_source_id: Number(form.depositSourceId), deposit_source_name: src?.name || '' });
@@ -85,6 +92,7 @@ export default function GroupMyMember() {
   const save = () => {
     if (!form.nickname.trim()) return alert('닉네임을 입력하세요.');
     if (busy) return;
+    if (!form.sourceId) { showToast('송금 수단을 선택해 주세요'); return; }
     if (isCoLeader && !form.settleSourceId) { showToast('정산 수단을 선택해 주세요'); return; }
     if (sourceChanged && form.sourceId) { setAskPast(true); return; }
     doSave(false);
@@ -124,19 +132,20 @@ export default function GroupMyMember() {
               <span style={{ fontSize: 11, color: 'var(--k-tx-a29ead)', marginTop: -3 }}>{isPooled ? '초대되는 멤버의 원천에 자동으로 추가됩니다' : '정산 시 입금받을 원천을 선택해 주세요'}</span>
               <SourcePick tree={tree} value={form.depositSourceId} onChange={(v) => setForm({ ...form, depositSourceId: v })} placeholder="입금 수단 선택" />
             </label>
-            {isPooled && (
+            {(isPooled || ownerNeedsSend) && (
               <label style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-                <span style={labelStyle}>출금 수단 <span style={{ color: '#FF3B5C' }}>*</span></span>
-                <span style={{ fontSize: 11, color: 'var(--k-tx-a29ead)', marginTop: -3 }}>공금 통장에 입금 시 사용할 원천을 선택해 주세요</span>
-                <SourcePick tree={tree} value={form.sourceId} onChange={(v) => setForm({ ...form, sourceId: v })} placeholder="출금 수단 선택" />
+                <span style={labelStyle}>송금 수단 <span style={{ color: '#FF3B5C' }}>*</span></span>
+                <span style={{ fontSize: 11, color: 'var(--k-tx-a29ead)', marginTop: -3 }}>{isPooled ? '공금 통장에 입금 시 사용할 원천을 선택해 주세요' : '정산 시 송금할 수단을 선택해 주세요'}</span>
+                <SourcePick tree={tree} value={form.sourceId} onChange={(v) => setForm({ ...form, sourceId: v })} placeholder="송금 수단 선택" />
               </label>
             )}
           </>
         ) : (
         <label style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-          <span style={labelStyle}>출금 수단</span>
+          <span style={labelStyle}>송금 수단 <span style={{ color: '#FF3B5C' }}>*</span></span>
+          <span style={{ fontSize: 11, color: 'var(--k-tx-a29ead)', marginTop: -3 }}>정산 시 송금할 수단을 선택해 주세요</span>
           <select value={form.sourceId} onChange={(e) => setForm({ ...form, sourceId: e.target.value })} style={selectStyle}>
-            <option value="">출금 수단 선택</option>
+            <option value="">송금 수단 선택</option>
             {tree.filter((t) => t.children?.length).map((t) => (
               <optgroup key={t.id} label={t.name}>
                 {t.children.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}

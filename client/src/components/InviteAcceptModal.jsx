@@ -1,11 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { leaderLabel } from '../lib/format.js';
 import { db } from '../lib/db.js';
 import { primarySettleSource } from '../lib/sourceFilter.js';
 
 const fieldStyle = { fontFamily: 'inherit', fontSize: 13.75, color: 'var(--k-tx-191722)', background: 'var(--k-bg-faf9f8)', border: '1.5px solid var(--k-bd-efeef2)', borderRadius: 14, padding: '14px 16px', outline: 'none', width: '100%', boxSizing: 'border-box' };
 
 // 그룹 초대 수락 모달(알림 페이지·그룹 페이지 공용): 그룹 내 닉네임(총무/총대가 정한 이름이 기본)과
-// 출금 수단(주 정산 수단 → 주 결제 수단이 기본)을 정하고 입장.
+// 송금 수단(주 정산 수단 → 주 결제 수단이 기본)을 정하고 입장.
 // const [openAccept, acceptEl] = useInviteAccept({ onAccepted: (memberId) => … })
 // openAccept(memberId)
 export function useInviteAccept({ onAccepted } = {}) {
@@ -24,7 +25,7 @@ export function useInviteAccept({ onAccepted } = {}) {
   const submit = async () => {
     const { memberId, nickname, sourceId } = state;
     if (!nickname.trim()) return alert('닉네임을 입력하세요.');
-    if (!sourceId) return alert('출금 수단을 선택하세요.');
+    if (!sourceId) return alert('송금 수단을 선택하세요.');
     setBusy(true);
     try {
       await db.acceptGroupInvite(memberId, nickname.trim(), sourceId);
@@ -47,10 +48,11 @@ export function useInviteAccept({ onAccepted } = {}) {
           <input type="text" value={state.nickname} placeholder="그룹 내에서 보일 닉네임" onChange={(e) => setState((a) => ({ ...a, nickname: e.target.value }))} style={fieldStyle} />
         </label>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-          <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--k-tx-191722)' }}>출금 수단 <span style={{ color: '#FF3B5C' }}>*</span></span>
+          <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--k-tx-191722)' }}>송금 수단 <span style={{ color: '#FF3B5C' }}>*</span></span>
           {/* 입금 내역에서 내 쪽 원천으로 들어갈 수단(원천 그룹 아래 세부 항목) */}
+          <span style={{ fontSize: 11, color: 'var(--k-tx-a29ead)', marginTop: -3 }}>정산 시 송금할 수단을 선택해 주세요</span>
           <select value={state.sourceId} onChange={(e) => setState((a) => ({ ...a, sourceId: e.target.value }))} style={{ ...fieldStyle, color: state.sourceId ? 'var(--k-tx-191722)' : 'var(--k-tx-a29ead)' }}>
-            <option value="">출금 수단 선택</option>
+            <option value="">송금 수단 선택</option>
             {tree.filter((t) => t.children?.length).map((t) => (
               <optgroup key={t.id} label={t.name}>
                 {t.children.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -65,4 +67,40 @@ export function useInviteAccept({ onAccepted } = {}) {
     </div>
   ) : null;
   return [open, el, busy];
+}
+
+// 그룹 초대 수락/거절 모달(그룹 페이지 초대 카드·알림 페이지 초대장 공용): 그룹 이모지·그룹명·카테고리,
+// 총무/총대 배지 + 그룹 닉네임(내 친구 목록에 있는 회원이면 친구 이름·아이디), 왼쪽 수락 / 오른쪽 거절.
+// invite: { member_id, name, category, category_emoji, color, owner_nickname, owner_id }
+export function InviteDecisionModal({ invite, busy, onAccept, onDecline, onClose }) {
+  const [friends, setFriends] = useState([]);
+  useEffect(() => { db.listFriends().then(setFriends).catch(() => {}); }, []);
+  const f = friends.find((x) => x.friend_user_id && x.friend_user_id === invite.owner_id);
+  const btn = (primary) => ({ flex: 1, height: 44, border: 'none', borderRadius: 999, fontFamily: 'inherit', fontWeight: 700, fontSize: 14, cursor: 'pointer', background: primary ? 'var(--k-bg-191722)' : 'var(--k-bg-f4f2f0)', color: primary ? 'var(--k-onink-fff)' : 'var(--k-tx-191722)' });
+  return (
+    <div className="catmodal-overlay" onClick={onClose}>
+      <div className="catmodal-sheet" onClick={(e) => e.stopPropagation()}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <span style={{ width: 48, height: 48, borderRadius: 14, background: invite.color || 'var(--k-bg-f4f2f0)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 22, flex: 'none' }}>{invite.category_emoji || '💸'}</span>
+          <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+              <span style={{ fontSize: 15, fontWeight: 800, color: 'var(--k-tx-191722)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{invite.name}</span>
+              {invite.category && <span style={{ flex: 'none', fontSize: 10, fontWeight: 700, color: 'var(--k-tx-6c6779)', background: 'var(--k-bg-f4f2f0)', borderRadius: 999, padding: '2px 8px' }}>{invite.category}</span>}
+            </div>
+            {invite.owner_nickname && (
+              <span style={{ fontSize: 12, color: 'var(--k-tx-6c6779)', lineHeight: 1.4, wordBreak: 'break-word' }}>
+                <span style={{ fontSize: 9, fontWeight: 700, color: '#FF3B5C', background: 'linear-gradient(90deg,#FDE2E8,#FFE9D6)', borderRadius: 999, padding: '2px 7px', marginRight: 5, verticalAlign: 1 }}>{leaderLabel(invite.category)}</span>
+                {invite.owner_nickname}
+                {f && <span style={{ marginLeft: 5, fontSize: 10.5, color: 'var(--k-tx-b6b2c0)' }}>친구로 등록된 회원입니다 ({f.nickname}{f.friend?.username ? ` @${f.friend.username}` : ''})</span>}
+              </span>
+            )}
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button type="button" disabled={busy} onClick={onAccept} style={btn(true)}>수락</button>
+          <button type="button" disabled={busy} onClick={onDecline} style={btn(false)}>거절</button>
+        </div>
+      </div>
+    </div>
+  );
 }

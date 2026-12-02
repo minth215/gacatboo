@@ -8,7 +8,7 @@ import GroupFilterSheet from '../components/GroupFilterSheet.jsx';
 import { loadPrefs } from '../lib/prefs.js';
 import SwipeRow from '../components/SwipeRow.jsx';
 import { InviteButton } from '../components/MemberPicker.jsx';
-import { useInviteAccept } from '../components/InviteAcceptModal.jsx';
+import { useInviteAccept, InviteDecisionModal } from '../components/InviteAcceptModal.jsx';
 
 export default function Groups() {
   const nav = useNavigate();
@@ -66,9 +66,6 @@ export default function Groups() {
   const [invites, setInvites] = useState([]);
   const [inviteBusy, setInviteBusy] = useState(null);
   const [inviteFor, setInviteFor] = useState(null); // 수락/거절 모달을 띄운 초대
-  // 초대한 총무/총대가 내 친구인지 표시용
-  const [inviteFriends, setInviteFriends] = useState([]);
-  useEffect(() => { if (inviteFor) db.listFriends().then(setInviteFriends).catch(() => {}); }, [inviteFor]);
   const load = useCallback(() => {
     setLoading(true);
     db.listMyPendingInvites().then(setInvites).catch(() => setInvites([]));
@@ -153,37 +150,13 @@ export default function Groups() {
         </div>
       ))}
       {acceptEl}
-      {/* 초대 카드를 누르면: 그룹 정보(이모지·그룹명·설명·총무/총대) + 수락 / 거절 */}
+      {/* 초대 카드를 누르면: 그룹 정보 + 수락 / 거절 */}
       {inviteFor && (
-        <div className="catmodal-overlay" onClick={() => setInviteFor(null)}>
-          <div className="catmodal-sheet" onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <span style={{ width: 48, height: 48, borderRadius: 14, background: inviteFor.color || 'var(--k-bg-f4f2f0)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 22, flex: 'none' }}>{inviteFor.category_emoji || '💸'}</span>
-              <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-                  <span style={{ fontSize: 15, fontWeight: 800, color: 'var(--k-tx-191722)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{inviteFor.name}</span>
-                  <span style={{ flex: 'none', fontSize: 10, fontWeight: 700, color: 'var(--k-tx-6c6779)', background: 'var(--k-bg-f4f2f0)', borderRadius: 999, padding: '2px 8px' }}>{inviteFor.category}</span>
-                </div>
-                {/* 총무/총대의 그룹 닉네임(+ 내 친구 목록에 있는 회원이면 친구 이름·아이디) */}
-                {inviteFor.owner_nickname && (() => {
-                  const f = inviteFriends.find((x) => x.friend_user_id && x.friend_user_id === inviteFor.owner_id);
-                  return (
-                    <span style={{ fontSize: 12, color: 'var(--k-tx-6c6779)', lineHeight: 1.4, wordBreak: 'break-word' }}>
-                      {inviteFor.owner_nickname}
-                      {f && <span style={{ marginLeft: 5, fontSize: 10.5, color: 'var(--k-tx-b6b2c0)' }}>친구로 등록된 회원입니다 ({f.nickname}{f.friend?.username ? ` @${f.friend.username}` : ''})</span>}
-                    </span>
-                  );
-                })()}
-              </div>
-            </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button type="button" disabled={inviteBusy === inviteFor.member_id} onClick={() => { const id = inviteFor.member_id; setInviteFor(null); openAccept(id); }}
-                style={{ flex: 1, height: 44, border: 'none', borderRadius: 999, fontFamily: 'inherit', fontWeight: 700, fontSize: 14, cursor: 'pointer', background: 'var(--k-bg-191722)', color: 'var(--k-onink-fff)' }}>수락</button>
-              <button type="button" disabled={inviteBusy === inviteFor.member_id} onClick={() => { const inv = inviteFor; setInviteFor(null); declineInvite(inv); }}
-                style={{ flex: 1, height: 44, border: 'none', borderRadius: 999, fontFamily: 'inherit', fontWeight: 700, fontSize: 14, cursor: 'pointer', background: 'var(--k-bg-f4f2f0)', color: 'var(--k-tx-191722)' }}>거절</button>
-            </div>
-          </div>
-        </div>
+        <InviteDecisionModal
+          invite={inviteFor} busy={inviteBusy === inviteFor.member_id} onClose={() => setInviteFor(null)}
+          onAccept={() => { const id = inviteFor.member_id; setInviteFor(null); openAccept(id); }}
+          onDecline={() => { const inv = inviteFor; setInviteFor(null); declineInvite(inv); }}
+        />
       )}
 
       {loading ? (
