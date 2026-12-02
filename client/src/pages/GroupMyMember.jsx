@@ -137,7 +137,7 @@ export default function GroupMyMember() {
             {(isPooled || ownerNeedsSend) && (
               <label style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
                 <span style={labelStyle}>송금 수단 <span style={{ color: '#FF3B5C' }}>*</span></span>
-                <span style={{ fontSize: 11, color: 'var(--k-tx-a29ead)', marginTop: -3 }}>{isPooled ? '공금 통장에 입금 시 사용할 원천을 선택해 주세요' : '정산 시 송금할 수단을 선택해 주세요'}</span>
+                <span style={{ fontSize: 11, color: 'var(--k-tx-a29ead)', marginTop: -3 }}>{isPooled ? '공금 통장에 송금할 수단을 선택해 주세요' : '정산 시 송금할 수단을 선택해 주세요'}</span>
                 <SourcePick tree={tree} value={form.sourceId} onChange={(v) => setForm({ ...form, sourceId: v })} placeholder="송금 수단 선택" />
               </label>
             )}

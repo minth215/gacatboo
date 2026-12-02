@@ -286,9 +286,9 @@ export default function GroupCreate() {
             </label>
             {category === '공금' && (
               <label style={{ display: 'flex', flexDirection: 'column', gap: 7, marginTop: 18 }}>
-                <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--k-tx-191722)' }}>출금 수단<span style={{ color: '#FF3B5C', fontWeight: 800 }}> *</span></span>
-                <span style={{ fontSize: 11, color: 'var(--k-tx-a29ead)', marginTop: -3 }}>공금 통장에 입금 시 사용할 원천을 선택해 주세요</span>
-                <SourcePick tree={sources.tree} value={withdrawSourceId} onChange={setWithdrawSourceId} placeholder="출금 수단 선택" />
+                <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--k-tx-191722)' }}>송금 수단<span style={{ color: '#FF3B5C', fontWeight: 800 }}> *</span></span>
+                <span style={{ fontSize: 11, color: 'var(--k-tx-a29ead)', marginTop: -3 }}>공금 통장에 송금할 수단을 선택해 주세요</span>
+                <SourcePick tree={sources.tree} value={withdrawSourceId} onChange={setWithdrawSourceId} placeholder="송금 수단 선택" />
               </label>
             )}
           </div>
