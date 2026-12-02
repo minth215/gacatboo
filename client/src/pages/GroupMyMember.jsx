@@ -132,7 +132,7 @@ export default function GroupMyMember() {
             <label style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
               <span style={labelStyle}>{isPooled ? '공금 통장' : '정산 수단'} <span style={{ color: '#FF3B5C' }}>*</span></span>
               <span style={{ fontSize: 11, color: 'var(--k-tx-a29ead)', marginTop: -3 }}>{isPooled ? '초대되는 멤버의 원천에 자동으로 추가됩니다' : '정산 시 입금받을 원천을 선택해 주세요'}</span>
-              <SourcePick tree={tree} value={form.depositSourceId} onChange={(v) => setForm({ ...form, depositSourceId: v })} placeholder="입금 수단 선택" />
+              <SourcePick tree={tree} value={form.depositSourceId} onChange={(v) => setForm({ ...form, depositSourceId: v })} placeholder={isPooled ? '공금 통장 선택' : '정산 수단 선택'} />
             </label>
             {(isPooled || ownerNeedsSend) && (
               <label style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
@@ -161,7 +161,7 @@ export default function GroupMyMember() {
           <label style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
             <span style={labelStyle}>정산 수단 <span style={{ color: '#FF3B5C' }}>*</span></span>
             <span style={{ fontSize: 11, color: 'var(--k-tx-a29ead)', marginTop: -3 }}>정산 시 입금받을 원천을 선택해 주세요</span>
-            <SourcePick tree={tree} value={form.settleSourceId} onChange={(v) => setForm({ ...form, settleSourceId: v })} placeholder="입금 수단 선택" />
+            <SourcePick tree={tree} value={form.settleSourceId} onChange={(v) => setForm({ ...form, settleSourceId: v })} placeholder="정산 수단 선택" />
           </label>
         )}
         <button type="button" className="btn-ink-pill" style={{ marginTop: 6 }} disabled={busy || !form.nickname.trim()} onClick={isOwner ? saveOwner : save}>
