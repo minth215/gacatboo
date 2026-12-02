@@ -65,6 +65,7 @@ export default function Groups() {
   // 받은 그룹 초대(수락/거절 전): 목록 맨 위에 초대 카드로
   const [invites, setInvites] = useState([]);
   const [inviteBusy, setInviteBusy] = useState(null);
+  const [inviteFor, setInviteFor] = useState(null); // 수락/거절 모달을 띄운 초대
   const load = useCallback(() => {
     setLoading(true);
     db.listMyPendingInvites().then(setInvites).catch(() => setInvites([]));
@@ -135,23 +136,33 @@ export default function Groups() {
       {/* 초대받은 그룹: 다른 그룹 카드와 같은 모양 + 돌아가는 코랄핑크·주황 테두리, 수락/거절 */}
       {!loading && invites.map((inv) => (
         <div key={`inv${inv.member_id}`} className="invite-glow">
-          <div className="group-card" style={{ display: 'flex', gap: 12, alignItems: 'center', cursor: 'default' }}>
+          <div className="group-card" onClick={() => setInviteFor(inv)} style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
             <span style={{ width: 38, height: 38, borderRadius: 12, background: inv.color || 'transparent', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 16.5, flex: 'none' }}>{inv.category_emoji || '💸'}</span>
             <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 5 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', minWidth: 0 }}>
-                <span style={{ fontSize: 13.75, fontWeight: 700, color: 'var(--k-tx-191722)' }}>{inv.name}</span>
-                <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--k-tx-6c6779)', background: 'var(--k-bg-f4f2f0)', borderRadius: 999, padding: '2px 8px' }}>{inv.category}</span>
+              {/* 그룹명 + 카테고리 배지는 한 줄(길면 그룹명 말줄임) */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                <span style={{ fontSize: 13.75, fontWeight: 700, color: 'var(--k-tx-191722)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{inv.name}</span>
+                <span style={{ flex: 'none', fontSize: 10, fontWeight: 700, color: 'var(--k-tx-6c6779)', background: 'var(--k-bg-f4f2f0)', borderRadius: 999, padding: '2px 8px' }}>{inv.category}</span>
               </div>
               <span style={{ fontSize: 11, color: 'var(--k-tx-8b8798)' }}>그룹에 초대되었어요</span>
-            </div>
-            <div style={{ display: 'flex', gap: 6, flex: 'none' }}>
-              <button type="button" className="btn-ink-pill" style={{ height: 30, width: 56, marginTop: 0, fontSize: 12 }} disabled={inviteBusy === inv.member_id} onClick={() => openAccept(inv.member_id)}>수락</button>
-              <button type="button" className="btn-ink-pill" style={{ height: 30, width: 56, marginTop: 0, fontSize: 12, background: 'var(--k-bg-f4f2f0)', color: 'var(--k-tx-6c6779)' }} disabled={inviteBusy === inv.member_id} onClick={() => declineInvite(inv)}>거절</button>
             </div>
           </div>
         </div>
       ))}
       {acceptEl}
+      {/* 초대 카드를 누르면: 수락 / 거절(헤더 없는 모달) */}
+      {inviteFor && (
+        <div className="catmodal-overlay" onClick={() => setInviteFor(null)}>
+          <div className="catmodal-sheet" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <button type="button" disabled={inviteBusy === inviteFor.member_id} onClick={() => { const id = inviteFor.member_id; setInviteFor(null); openAccept(id); }}
+                style={{ width: '100%', height: 44, border: 'none', borderRadius: 999, fontFamily: 'inherit', fontWeight: 700, fontSize: 14, cursor: 'pointer', background: 'var(--k-bg-191722)', color: 'var(--k-onink-fff)' }}>수락</button>
+              <button type="button" disabled={inviteBusy === inviteFor.member_id} onClick={() => { const inv = inviteFor; setInviteFor(null); declineInvite(inv); }}
+                style={{ width: '100%', height: 44, border: 'none', borderRadius: 999, fontFamily: 'inherit', fontWeight: 700, fontSize: 14, cursor: 'pointer', background: 'var(--k-bg-f4f2f0)', color: 'var(--k-tx-191722)' }}>거절</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {loading ? (
         <Spinner />
