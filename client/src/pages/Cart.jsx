@@ -203,7 +203,7 @@ export default function Cart() {
       </>)}
 
       {dates.length === 0 && undated.length === 0 ? (
-        <div className="empty empty-center">{searchOpen && term ? '검색 결과가 없습니다.' : filterActive ? '조건에 맞는 품목이 없습니다.' : '장바구니가 비어 있습니다.'}</div>
+        <FillCenter className="empty">{searchOpen && term ? '검색 결과가 없습니다.' : filterActive ? '조건에 맞는 품목이 없습니다.' : '장바구니가 비어 있습니다.'}</FillCenter>
       ) : (
         <>
           {/* 검색 중에는 여러 달이 섞이므로 연·월까지 표시 */}
@@ -214,6 +214,31 @@ export default function Cart() {
       {!searchOpen && <button className="fab" onClick={() => nav('/cart/new')} aria-label="장바구니 담기">
         <svg width="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
       </button>}
+    </div>
+  );
+}
+
+// 빈 목록 문구: 이 요소의 위치(예산 영역 아래)부터 하단 바 위까지 남은 본문 영역의 가운데에 오도록 높이를 채움
+function FillCenter({ className, children }) {
+  const ref = useRef(null);
+  const [h, setH] = useState(null);
+  useEffect(() => {
+    const calc = () => {
+      const el = ref.current;
+      if (!el) return;
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      const nav = document.querySelector('.bottomnav');
+      const navH = nav ? nav.getBoundingClientRect().height : 0;
+      setH(Math.max(120, window.innerHeight - top - navH));
+    };
+    calc();
+    const raf = requestAnimationFrame(calc);
+    window.addEventListener('resize', calc);
+    return () => { cancelAnimationFrame(raf); window.removeEventListener('resize', calc); };
+  }, []);
+  return (
+    <div ref={ref} className={className} style={{ height: h ?? undefined, padding: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+      {children}
     </div>
   );
 }
