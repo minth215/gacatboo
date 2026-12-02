@@ -66,6 +66,9 @@ export default function Groups() {
   const [invites, setInvites] = useState([]);
   const [inviteBusy, setInviteBusy] = useState(null);
   const [inviteFor, setInviteFor] = useState(null); // 수락/거절 모달을 띄운 초대
+  // 초대한 총무/총대가 내 친구인지 표시용
+  const [inviteFriends, setInviteFriends] = useState([]);
+  useEffect(() => { if (inviteFor) db.listFriends().then(setInviteFriends).catch(() => {}); }, [inviteFor]);
   const load = useCallback(() => {
     setLoading(true);
     db.listMyPendingInvites().then(setInvites).catch(() => setInvites([]));
@@ -161,13 +164,16 @@ export default function Groups() {
                   <span style={{ fontSize: 15, fontWeight: 800, color: 'var(--k-tx-191722)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{inviteFor.name}</span>
                   <span style={{ flex: 'none', fontSize: 10, fontWeight: 700, color: 'var(--k-tx-6c6779)', background: 'var(--k-bg-f4f2f0)', borderRadius: 999, padding: '2px 8px' }}>{inviteFor.category}</span>
                 </div>
-                {inviteFor.description && <span style={{ fontSize: 12, color: 'var(--k-tx-6c6779)', lineHeight: 1.4, wordBreak: 'break-word' }}>{inviteFor.description}</span>}
-                {inviteFor.owner_nickname && (
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 11.5, color: 'var(--k-tx-8b8798)' }}>
-                    <span style={{ fontSize: 9, fontWeight: 700, color: '#FF3B5C', background: 'linear-gradient(90deg,#FDE2E8,#FFE9D6)', borderRadius: 999, padding: '2px 7px' }}>{leaderLabel(inviteFor.category)}</span>
-                    {inviteFor.owner_nickname}
-                  </span>
-                )}
+                {/* 총무/총대의 그룹 닉네임(+ 내 친구 목록에 있는 회원이면 친구 이름·아이디) */}
+                {inviteFor.owner_nickname && (() => {
+                  const f = inviteFriends.find((x) => x.friend_user_id && x.friend_user_id === inviteFor.owner_id);
+                  return (
+                    <span style={{ fontSize: 12, color: 'var(--k-tx-6c6779)', lineHeight: 1.4, wordBreak: 'break-word' }}>
+                      {inviteFor.owner_nickname}
+                      {f && <span style={{ marginLeft: 5, fontSize: 10.5, color: 'var(--k-tx-b6b2c0)' }}>친구로 등록된 회원입니다 ({f.nickname}{f.friend?.username ? ` @${f.friend.username}` : ''})</span>}
+                    </span>
+                  );
+                })()}
               </div>
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
