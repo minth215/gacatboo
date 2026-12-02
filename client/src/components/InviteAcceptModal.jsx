@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { leaderLabel } from '../lib/format.js';
 import { db } from '../lib/db.js';
 import { primarySettleSource } from '../lib/sourceFilter.js';
+import { useNavigate } from 'react-router-dom';
+import { saveFormDraft, takeFormDraft } from '../lib/formDraft.js';
 
 const fieldStyle = { fontFamily: 'inherit', fontSize: 13.75, color: 'var(--k-tx-191722)', background: 'var(--k-bg-faf9f8)', border: '1.5px solid var(--k-bd-efeef2)', borderRadius: 14, padding: '14px 16px', outline: 'none', width: '100%', boxSizing: 'border-box' };
 
@@ -13,14 +15,25 @@ export function useInviteAccept({ onAccepted } = {}) {
   const [state, setState] = useState(null); // { memberId, groupName, nickname, sourceId }
   const [tree, setTree] = useState([]);
   const [busy, setBusy] = useState(false);
-  const open = async (memberId) => {
+  const nav = useNavigate();
+  const open = async (memberId, keep = null) => {
     if (!memberId || busy) return;
     try {
       const [info, { tree: t, flat }] = await Promise.all([db.getGroupInviteInfo(memberId), db.listSources()]);
       setTree(t);
       const primary = primarySettleSource(flat) || flat.find((x) => x.parent_id != null && x.is_primary_payment);
-      setState({ memberId, groupName: info?.group_name || '', category: info?.category || '', nickname: info?.nickname || '', sourceId: primary ? String(primary.id) : '' });
+      setState({ memberId, groupName: info?.group_name || '', category: info?.category || '', nickname: info?.nickname || '', sourceId: primary ? String(primary.id) : '', ...(keep || {}) });
     } catch (e) { alert(e.message); }
+  };
+  // 송금 수단 "편집"(원천 관리)에 다녀오면 입력하던 닉네임·송금 수단 그대로 모달을 다시 띄움
+  useEffect(() => {
+    const d = takeFormDraft('inviteAccept');
+    if (d?.memberId) open(d.memberId, { nickname: d.nickname, sourceId: d.sourceId });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const goEditSources = () => {
+    saveFormDraft('inviteAccept', { memberId: state.memberId, nickname: state.nickname, sourceId: state.sourceId });
+    setState(null);
+    nav('/settings/sources');
   };
   const submit = async () => {
     const { memberId, nickname, sourceId } = state;
@@ -51,13 +64,14 @@ export function useInviteAccept({ onAccepted } = {}) {
           <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--k-tx-191722)' }}>송금 수단 <span style={{ color: '#FF3B5C' }}>*</span></span>
           {/* 입금 내역에서 내 쪽 원천으로 들어갈 수단(원천 그룹 아래 세부 항목) */}
           <span style={{ fontSize: 11, color: 'var(--k-tx-a29ead)', marginTop: -3 }}>{state.category === '공금' ? '공금 통장에 송금할 수단을 선택해 주세요' : '정산 시 송금할 수단을 선택해 주세요'}</span>
-          <select value={state.sourceId} onChange={(e) => setState((a) => ({ ...a, sourceId: e.target.value }))} style={{ ...fieldStyle, color: state.sourceId ? 'var(--k-tx-191722)' : 'var(--k-tx-a29ead)' }}>
+          <select value={state.sourceId} onChange={(e) => { if (e.target.value === '__edit__') { goEditSources(); return; } const v = e.target.value; setState((a) => ({ ...a, sourceId: v })); }} style={{ ...fieldStyle, color: state.sourceId ? 'var(--k-tx-191722)' : 'var(--k-tx-a29ead)' }}>
             <option value="">송금 수단 선택</option>
             {tree.filter((t) => t.children?.length).map((t) => (
               <optgroup key={t.id} label={t.name}>
                 {t.children.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </optgroup>
             ))}
+            <option value="__edit__">편집</option>
           </select>
         </label>
         <button type="button" className="btn-ink-pill" style={{ marginTop: 0, height: 44, fontSize: 14 }} disabled={busy || !state.nickname.trim() || !state.sourceId} onClick={submit}>

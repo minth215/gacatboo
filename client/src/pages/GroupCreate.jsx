@@ -7,6 +7,7 @@ import { today, dotDate } from '../lib/format.js';
 import PageHeader from '../components/PageHeader.jsx';
 import { useMemberPicker, useFixedHeaderScroll } from '../components/MemberPicker.jsx';
 import SourcePick from '../components/SourcePick.jsx';
+import { saveFormDraft, takeFormDraft } from '../lib/formDraft.js';
 
 const PALETTE = ['#EEEBFE', '#E8F4EC', '#FDEEE6', '#E6EEFD', '#FDE8EE', '#FBF1D3', '#FDE2E2'];
 const STEP_LABELS = ['그룹 정보', '내 정보', '멤버 추가'];
@@ -54,7 +55,23 @@ export default function GroupCreate() {
   const [confirmOpen, setConfirmOpen] = useState(false); // 만들기 전 초대장 발송 확인 모달
   const picker = useMemberPicker({ userId: user.id });
 
-  const copiedRef = useRef(false);
+  // 원천 "편집"(원천 관리)에 다녀오면 작성 중이던 내용 복원
+  const editDraftRef = useRef(takeFormDraft('groupCreate'));
+  useEffect(() => {
+    const d = editDraftRef.current;
+    if (!d) return;
+    setStep(d.step || 1); setEmoji(d.emoji ?? ''); setColor(d.color ?? PALETTE[0]); setName(d.name ?? ''); setCategory(d.category ?? '');
+    setStartDate(d.startDate ?? today()); setEndDate(d.endDate ?? ''); setComment(d.comment ?? ''); setNickname(d.nickname ?? '');
+    setDepositTouched(!!d.depositTouched); setDepositSourceId(d.depositSourceId ?? ''); setWithdrawSourceId(d.withdrawSourceId ?? '');
+    if (d.members?.length) picker.presetMembers(d.members);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const goEditSources = () => {
+    saveFormDraft('groupCreate', { step, emoji, color, name, category, startDate, endDate, comment, nickname, depositTouched, depositSourceId, withdrawSourceId, members: editDraftRef.current?.members || copiedMembersRef.current || null });
+    nav('/settings/sources');
+  };
+  const copiedMembersRef = useRef(null);
+
+  const copiedRef = useRef(!!editDraftRef.current);
   useEffect(() => {
     if (!copyFrom || copiedRef.current) return;
     copiedRef.current = true;
@@ -66,6 +83,7 @@ export default function GroupCreate() {
       if (t.depositSourceId) { setDepositTouched(true); setDepositSourceId(t.depositSourceId); }
       if (t.withdrawSourceId) setWithdrawSourceId(t.withdrawSourceId);
       picker.presetMembers(t.members);
+      copiedMembersRef.current = t.members;
     }).catch((e) => setError(e.message));
   }, [copyFrom]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -282,13 +300,13 @@ export default function GroupCreate() {
               <span style={{ fontSize: 11, color: 'var(--k-tx-a29ead)', marginTop: -3 }}>
                 {category === '공금' ? '초대되는 멤버의 원천에 자동으로 추가됩니다' : '정산 시 입금받을 원천을 선택해 주세요'}
               </span>
-              <SourcePick tree={sources.tree} value={depositSourceId} onChange={(v) => { setDepositTouched(true); setDepositSourceId(v); }} placeholder={category === '공금' ? '공금 통장 선택' : '정산 수단 선택'} />
+              <SourcePick tree={sources.tree} value={depositSourceId} onChange={(v) => { setDepositTouched(true); setDepositSourceId(v); }} placeholder={category === '공금' ? '공금 통장 선택' : '정산 수단 선택'} onEdit={goEditSources} />
             </label>
             {category === '공금' && (
               <label style={{ display: 'flex', flexDirection: 'column', gap: 7, marginTop: 18 }}>
                 <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--k-tx-191722)' }}>송금 수단<span style={{ color: '#FF3B5C', fontWeight: 800 }}> *</span></span>
                 <span style={{ fontSize: 11, color: 'var(--k-tx-a29ead)', marginTop: -3 }}>공금 통장에 송금할 수단을 선택해 주세요</span>
-                <SourcePick tree={sources.tree} value={withdrawSourceId} onChange={setWithdrawSourceId} placeholder="송금 수단 선택" />
+                <SourcePick tree={sources.tree} value={withdrawSourceId} onChange={setWithdrawSourceId} placeholder="송금 수단 선택" onEdit={goEditSources} />
               </label>
             )}
           </div>
