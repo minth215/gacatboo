@@ -155,7 +155,9 @@ export default function Notifications() {
           // 응답 문구: 이 카드에 한 응답(0100). 응답 기록이 없는 예전 카드는 최신 초대장일 때만 현재 상태로 추정
           const isLatestInvite = r.event_key === 'group_invite' && latestInviteId[r.data?.member_id] === r.id;
           const responseLabel = r.invite_response === 'accepted' ? '수락했어요' : r.invite_response === 'declined' ? '거절했어요'
-            : (isLatestInvite && invite?.status === 'active') ? (invite.linked_to_me ? '수락했어요' : '거절했어요') : null;
+            : (isLatestInvite && invite?.status === 'active') ? (invite.linked_to_me ? '수락했어요' : '거절했어요')
+            // 응답하기 전에 총무/총대가 멤버에서 뺐거나 그룹이 없어진 초대
+            : (r.event_key === 'group_invite' && invite?.status === 'gone') ? '만료됐어요' : null;
           const pendingInvite = r.event_key === 'group_invite' && !!r.data?.member_id && !r.invite_response && isLatestInvite && (!invite || invite.status === 'pending');
           return (
           // 가계부 카드와 같은 스와이프: 카드 자체가 밀리고 그 자리엔 페이지 배경 위 삭제 버튼만 보임

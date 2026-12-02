@@ -111,7 +111,9 @@ export default function GroupMyMember() {
   return (
     <div style={{ padding: '44px 0 24px' }}>
       {/* 정산 수단을 정하기 전에는 그룹으로 돌아가지 않고 그룹 목록으로 */}
-      <PageHeader title="내 정보" flat onBack={forceSettle ? () => nav('/groups', { replace: true }) : undefined} right={!isOwner && (
+      {/* 정산 수단을 정하러 자동으로 온 경우(그룹 화면은 이 화면으로 바뀌어 기록에 남지 않음): 뒤로 가면 그룹에 들어오기 전 화면(알림·그룹 목록 등),
+          앱 안에서 돌아갈 화면이 없으면 그룹 목록 */}
+      <PageHeader title="내 정보" flat onBack={forceSettle ? () => ((window.history.state?.idx ?? 0) > 0 ? nav(-1) : nav('/groups', { replace: true })) : undefined} right={!isOwner && (
         // 그룹 탈퇴(나가기)
         <button className="tb-icon-btn" onClick={() => setLeaveOpen(true)} aria-label="그룹 탈퇴" disabled={busy}>
           <svg width="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
