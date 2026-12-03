@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
+import RecurringFilterSheet, { RECURRING_FILTER_DEFAULT } from '../components/RecurringFilterSheet.jsx';
 import { useNavigate } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { useAuth } from '../lib/auth.jsx';
@@ -77,6 +78,10 @@ export default function RecurringManage() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [q, setQ] = useState('');
   const searchRef = useRef(null);
+  // 필터(검색 버튼 오른쪽): 유형·개인/그룹·종료된 반복 표시
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [filter, setFilter] = useState(RECURRING_FILTER_DEFAULT);
+  const filterActive = filter.types.length > 0 || filter.scopes.length > 0 || filter.showEnded !== RECURRING_FILTER_DEFAULT.showEnded;
   const subLineOf = (r) => {
     const { dispName, dispSource } = viewOf(r, user.id);
     return [dispName, dispSource, periodDetailLabel(r)].filter(Boolean).join(' · ');
@@ -112,9 +117,15 @@ export default function RecurringManage() {
       return { ...ms[0], _members: ms };
     });
   })();
+  const filteredRules = mergedRules.filter((r) => {
+    if (filter.types.length && !filter.types.includes(viewOf(r, user.id).dispType)) return false;
+    if (filter.scopes.length && !filter.scopes.includes(r.group_id ? 'group' : 'personal')) return false;
+    if (!filter.showEnded && r.end_date) return false;
+    return true;
+  });
   const shownRulesRaw = term
-    ? mergedRules.filter((r) => [r.content, subLineOf(r), r.group_name, ...(r._members || []).map((m) => m.member?.nickname)].filter(Boolean).join(' ').toLowerCase().includes(term))
-    : mergedRules;
+    ? filteredRules.filter((r) => [r.content, subLineOf(r), r.group_name, ...(r._members || []).map((m) => m.member?.nickname)].filter(Boolean).join(' ').toLowerCase().includes(term))
+    : filteredRules;
   const ruleSections = PRESET_ORDER
     .map((key) => ({
       key,
@@ -183,7 +194,12 @@ export default function RecurringManage() {
         flat
         title={<span style={{ opacity: searchOpen ? 0 : 1, transition: 'opacity 0.26s ease' }}>반복 관리</span>}
         right={(
-          <div className={`pg-search${searchOpen ? ' open' : ''}`}>
+          <>
+          {/* 필터: 검색 버튼 오른쪽(검색창이 열리면 덮임) */}
+          <button type="button" aria-label="필터" className={`pg-filter${filterActive ? ' on' : ''}`} onClick={() => setFilterOpen(true)}>
+            <svg width="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="3 4 21 4 14 13 14 20 10 22 10 13 3 4" /></svg>
+          </button>
+          <div className={`pg-search with-filter${searchOpen ? ' open' : ''}`}>
             <button
               type="button" className="pg-search-icon" aria-label="검색"
               onClick={() => { if (searchOpen) searchRef.current?.focus(); else { setSearchOpen(true); setTimeout(() => searchRef.current?.focus(), 260); } }}
@@ -201,11 +217,15 @@ export default function RecurringManage() {
               </button>
             )}
           </div>
+          </>
         )}
       />
+      {filterOpen && <RecurringFilterSheet filter={filter} setFilter={setFilter} onClose={() => setFilterOpen(false)} />}
 
       {term && shownRules.length === 0 ? (
         <div className="empty empty-center">검색 결과가 없습니다.</div>
+      ) : rules.length > 0 && shownRules.length === 0 ? (
+        <div className="empty empty-center">조건에 맞는 반복 항목이 없습니다.</div>
       ) : rules.length === 0 ? (
         <div className="empty empty-center">등록된 반복 항목이 없습니다.</div>
       ) : (

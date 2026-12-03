@@ -157,6 +157,15 @@ a { color: inherit; text-decoration: none; }
   display: flex; align-items: center; overflow: hidden;
   transition: width 0.28s cubic-bezier(0.4, 0, 0.2, 1), height 0.28s cubic-bezier(0.4, 0, 0.2, 1);
 }
+/* 오른쪽에 필터 버튼이 있는 경우(반복 관리): 닫혀 있을 땐 필터 왼쪽, 열리면 필터까지 덮음 */
+.pg-search.with-filter { right: 56px; transition: width 0.28s cubic-bezier(0.4, 0, 0.2, 1), height 0.28s cubic-bezier(0.4, 0, 0.2, 1), right 0.28s cubic-bezier(0.4, 0, 0.2, 1); }
+.pg-search.with-filter.open { right: 16px; }
+.pg-filter {
+  position: absolute; right: 16px; top: 50%; transform: translateY(-50%); z-index: 1;
+  width: 32px; height: 32px; border-radius: 999px; border: none; background: var(--k-bg-f4f2f0);
+  color: var(--k-tx-6c6779); display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer;
+}
+.pg-filter.on { color: var(--accent); }
 /* 열리면 왼쪽 "<" 버튼까지 덮을 만큼(양옆 16px 여백만 남기고) 늘어나고 높이도 살짝 커짐 */
 .pg-search.open { width: calc(100% - 32px); height: 38px; }
 .pg-search-icon {
