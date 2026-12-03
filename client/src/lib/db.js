@@ -990,10 +990,8 @@ export const db = {
     if (patch.start_date) {
       await supabase.from('group_members').update({ start_date: patch.start_date }).eq('group_id', id).eq('role', 'owner');
     }
-    // 그룹 종료일자가 입력되면 멤버들의 종료일자도 함께 맞춤
-    if (patch.end_date) {
-      await supabase.from('group_members').update({ end_date: patch.end_date }).eq('group_id', id);
-    }
+    // 그룹 종료일자보다 늦거나 비어 있는 멤버 종료일자, 그룹 시작일자보다 이른 멤버 시작일자는
+    // DB 가 그룹 기간에 맞춤(0130) — 더 이른 종료일자를 가진 멤버는 그대로 둠
     return g;
   },
 

@@ -51,6 +51,10 @@ export default function GroupMemberEdit() {
   const save = async () => {
     if (!form.nickname.trim()) return alert('이름을 입력하세요.');
     if (!form.start_date) return alert('시작일자를 입력하세요.');
+    // 멤버 기간은 그룹 기간 안으로
+    if (group.start_date && form.start_date < group.start_date) return alert(`시작일자는 그룹 시작일자(${dotDate(group.start_date)}) 이후여야 합니다.`);
+    if (group.end_date && form.end_date && form.end_date > group.end_date) return alert(`종료일자는 그룹 종료일자(${dotDate(group.end_date)}) 이전이어야 합니다.`);
+    if (form.end_date && form.end_date < form.start_date) return alert('종료일자는 시작일자 이후여야 합니다.');
     if (busy) return;
     setBusy(true);
     try {
