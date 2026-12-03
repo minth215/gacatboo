@@ -119,7 +119,7 @@ function GenericGroup({ gid, group, members, isOwner, leaderName, header, nav, u
   useEffect(() => { loadDep(); }, [loadDep]);
   useEffect(() => {
     if (!settlementMode) return;
-    db.getSubscription(gid).then(setSub).catch(() => setSub(null));
+    db.getGroupDepositSource(gid).then(setSub).catch(() => setSub(null));
   }, [gid, settlementMode]);
 
   // 그룹에 보이는 항목은 누가 등록했든 멤버 누구나 수정/삭제 가능(공유 내역이므로).

@@ -120,7 +120,7 @@ export default function TransactionEdit() {
 
   useEffect(() => {
     if (!isGroupKind || !groupId) return;
-    db.getSubscription(groupId).then(setSub).catch(() => {}).finally(() => setSubLoaded(true));
+    db.getGroupDepositSource(groupId).then(setSub).catch(() => {}).finally(() => setSubLoaded(true));
   }, [isGroupKind, groupId]);
 
   useEffect(() => {

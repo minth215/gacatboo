@@ -1115,7 +1115,7 @@ export default function SubscriptionGroup({ gid, group, members, isOwner, leader
 
   const myMember = members.find((m) => m.user_id === user.id && m.role !== 'owner');
 
-  const loadSub = useCallback(() => db.getSubscription(gid).then(setSub).catch(() => setSub(null)), [gid]);
+  const loadSub = useCallback(() => db.getGroupDepositSource(gid).then(setSub).catch(() => setSub(null)), [gid]);
   const loadPay = useCallback(() => db.listPayments(gid).then(setPayments).catch(() => setPayments([])), [gid]);
   const loadDep = useCallback(() => db.listDeposits(gid).then(setDeposits).catch(() => setDeposits([])), [gid]);
   const [groupRules, setGroupRules] = useState([]);

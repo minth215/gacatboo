@@ -28,7 +28,7 @@ export default function MemberDepositRule() {
 
   useEffect(() => {
     Promise.all([
-      db.getGroup(gid), db.getSubscription(gid).catch(() => null),
+      db.getGroup(gid), db.getGroupDepositSource(gid).catch(() => null),
       db.listCategories('expense'), db.listCategories('income'), db.listSources(),
       db.listDeposits(gid).catch(() => []), db.listPayments(gid).catch(() => []),
     ]).then(([{ group, members }, sub, cats, incomeCats, sources, deps, pays]) => {

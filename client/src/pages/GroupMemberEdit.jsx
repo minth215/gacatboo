@@ -65,7 +65,7 @@ export default function GroupMemberEdit() {
       if (form.co_leader && !member.co_leader) {
         const ownerRow = allMembers.find((x) => x.role === 'owner');
         if (ownerRow && !ownerRow.withdraw_source_id) {
-          const sub = await db.getSubscription(gid).catch(() => null);
+          const sub = await db.getGroupDepositSource(gid).catch(() => null);
           if (sub?.deposit_source_id) await db.updateOwnerMember(gid, user.id, { withdraw_source_id: sub.deposit_source_id }).catch(() => {});
         }
       }

@@ -130,7 +130,7 @@ export default function GroupCreate() {
       });
       if (depositSourceId) {
         const src = sources.flat.find((s) => String(s.id) === String(depositSourceId));
-        try { await db.upsertSubscription(g.id, { deposit_source_id: Number(depositSourceId), deposit_source_name: src?.name || '' }); } catch {}
+        try { await db.setGroupDepositSource(g.id, { deposit_source_id: Number(depositSourceId), deposit_source_name: src?.name || '' }); } catch {}
       }
       // 공금 그룹: 총무의 출금 수단(내 멤버 행)
       if (category === '공금' && withdrawSourceId) {

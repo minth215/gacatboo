@@ -32,7 +32,7 @@ export default function GroupMyMember() {
   const [hasCo, setHasCo] = useState(false); // 정산 그룹에 공동 총무가 있는지(총무도 송금 수단 필요)
 
   useEffect(() => {
-    Promise.all([db.getGroup(gid), db.listSources(), db.getSubscription(gid).catch(() => null)]).then(([{ group: g, members }, { tree: t }, sb]) => {
+    Promise.all([db.getGroup(gid), db.listSources(), db.getGroupDepositSource(gid).catch(() => null)]).then(([{ group: g, members }, { tree: t }, sb]) => {
       const m = members.find((x) => x.user_id === user.id);
       if (!m) { alert('그룹 멤버가 아닙니다.'); nav(-1); return; }
       setGroup(g); setMe(m); setTree(t); setSub(sb);
@@ -76,7 +76,7 @@ export default function GroupMyMember() {
       await db.updateOwnerMember(gid, user.id, { nickname: form.nickname.trim(), ...((isPooled || ownerNeedsSend) ? { withdraw_source_id: form.sourceId ? Number(form.sourceId) : null } : {}) });
       if (String(sub?.deposit_source_id || '') !== form.depositSourceId) {
         const src = flatOf().find((x) => String(x.id) === form.depositSourceId);
-        await db.upsertSubscription(gid, { deposit_source_id: Number(form.depositSourceId), deposit_source_name: src?.name || '' });
+        await db.setGroupDepositSource(gid, { deposit_source_id: Number(form.depositSourceId), deposit_source_name: src?.name || '' });
       }
       nav(-1);
     } catch (e) { alert(e.message); setBusy(false); }

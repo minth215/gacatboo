@@ -1036,7 +1036,8 @@ export const db = {
       nickname: (!viewerIsOwner && m.self_nickname) || m.nickname || m.profiles?.display_name || '멤버',
       owner_nickname: m.nickname || '', self_nickname: m.self_nickname || '',
       withdraw_source_id: m.withdraw_source_id ?? null,
-      settle_source_id: m.settle_source_id ?? null, // 공동 총무의 정산 수단(0123)
+      deposit_source_id: m.deposit_source_id ?? null, // 정산 수단(총무·공동 총무), 공금 그룹은 내 공금 통장(0132)
+      settle_source_id: m.deposit_source_id ?? null, // (공동 총무 정산 수단 — 예전 이름 호환)
       username: m.profiles?.username || null,
       external_username: m.external_username || null, // 외부 멤버로 추가된 회원의 표시용 아이디
       is_account: !!m.user_id,
@@ -1151,7 +1152,7 @@ export const db = {
   // 회원 멤버는 아이디로 다시 초대(초대 비허용이면 외부 멤버), 외부 멤버·비회원은 그대로. 기록은 복사하지 않음.
   async groupCopyTemplate(groupId, userId) {
     const { group, members } = await this.getGroup(groupId);
-    const sub = await this.getSubscription(groupId).catch(() => null);
+    const sub = await this.getGroupDepositSource(groupId).catch(() => null);
     const me = members.find((m) => m.user_id === userId);
     const isOwner = group.owner_id === userId;
     const others = members.filter((m) => m.user_id !== userId);
@@ -1190,7 +1191,7 @@ export const db = {
     });
     if (t.depositSourceId) {
       const src = unwrap(await supabase.from('sources').select('name').eq('id', Number(t.depositSourceId)).maybeSingle());
-      try { await this.upsertSubscription(g.id, { deposit_source_id: Number(t.depositSourceId), deposit_source_name: src?.name || '' }); } catch { /* 무시 */ }
+      try { await this.setGroupDepositSource(g.id, { deposit_source_id: Number(t.depositSourceId), deposit_source_name: src?.name || '' }); } catch { /* 무시 */ }
     }
     if (t.category === '공금' && t.withdrawSourceId) {
       try { await this.updateOwnerMember(g.id, userId, { withdraw_source_id: Number(t.withdrawSourceId) }); } catch { /* 무시 */ }
@@ -1231,8 +1232,14 @@ export const db = {
   async updateOwnerMember(groupId, userId, patch) {
     return unwrap(await supabase.from('group_members').update(patch).eq('group_id', groupId).eq('user_id', userId));
   },
-  async getSubscription(groupId) {
-    return unwrap(await supabase.from('subscriptions').select('*').eq('group_id', groupId).maybeSingle());
+  // 그룹 정산 수단(공금 그룹은 공금 통장) — 총무/총대 멤버 행의 deposit_source_id(0132, 예전 subscriptions 테이블)
+  // 이름은 멤버도 볼 수 있게 DB 함수로(총무 원천은 다른 사람이 직접 못 읽음). { deposit_source_id, deposit_source_name }
+  async getGroupDepositSource(groupId) {
+    const [{ data: owner }, { data: name }] = await Promise.all([
+      supabase.from('group_members').select('deposit_source_id').eq('group_id', groupId).eq('role', 'owner').maybeSingle(),
+      supabase.rpc('group_pool_name', { p_group_id: groupId }),
+    ]);
+    return { group_id: groupId, deposit_source_id: owner?.deposit_source_id ?? null, deposit_source_name: name || '' };
   },
   // 그룹의 결제/입금 반복 일정(다음 결제일·입금일 계산용) — 멤버 누구나 조회(0103 RPC)
   async listGroupRecurringSchedule(groupId) {
@@ -1301,8 +1308,11 @@ export const db = {
     await this._startGroupRule(rule.id, p.backfill);
     return rule;
   },
-  async upsertSubscription(groupId, s) {
-    return unwrap(await supabase.from('subscriptions').upsert({ group_id: groupId, ...s }).select().single());
+  // 총무/총대의 정산 수단(공금 통장) 지정 — 내 멤버 행에(0132)
+  async setGroupDepositSource(groupId, { deposit_source_id }) {
+    const { data: sess } = await supabase.auth.getSession();
+    return unwrap(await supabase.from('group_members').update({ deposit_source_id: deposit_source_id || null })
+      .eq('group_id', groupId).eq('user_id', sess?.session?.user?.id).eq('role', 'owner'));
   },
 
   // ---------- 결제 내역 (총대 지출 자동기입) ----------

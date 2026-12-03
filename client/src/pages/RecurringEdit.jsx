@@ -40,7 +40,7 @@ export default function RecurringEdit() {
     if (!rule?.group_id) return;
     db.getGroup(rule.group_id).then(({ group: g, members: ms }) => { setGroup(g); setMembers(ms); }).catch(() => {});
     if (!isDeposit) return;
-    db.getSubscription(rule.group_id).then(setSub).catch(() => {});
+    db.getGroupDepositSource(rule.group_id).then(setSub).catch(() => {});
     db.listCategories('expense').then(setCats).catch(() => {});
     db.listCategories('income').then(setIncomeCats).catch(() => {});
     db.listSources().then((x) => setSources({ ...x, loaded: true })).catch(() => setSources({ tree: [], flat: [], loaded: true }));
