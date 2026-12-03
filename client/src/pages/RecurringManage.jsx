@@ -121,7 +121,8 @@ export default function RecurringManage() {
       label: RECURRENCE_PRESETS.find((p) => p.key === key)?.label || key,
       items: shownRulesRaw.filter((r) => presetOf(r) === key).sort((a, b) => {
         const ka = sortKey(a), kb = sortKey(b);
-        return ka[0] - kb[0] || ka[1] - kb[1] || (a.content || '').localeCompare(b.content || '', 'ko');
+        // 종료일이 있는(종료된) 반복은 그 묶음의 맨 뒤
+        return (a.end_date ? 1 : 0) - (b.end_date ? 1 : 0) || ka[0] - kb[0] || ka[1] - kb[1] || (a.content || '').localeCompare(b.content || '', 'ko');
       }),
     }))
     .filter((sec) => sec.items.length);
@@ -141,6 +142,7 @@ export default function RecurringManage() {
     try {
       for (const x of (r._members || [r])) await db.deleteRecurringRule(x.id);
       load();
+      return true;
     } catch (e) { alert(e.message); }
   };
 
@@ -149,38 +151,29 @@ export default function RecurringManage() {
     nav('/new', { state: { pendingRecurrence: pending } });
   };
 
-  const openDetail = (r) => setDetail(r);
-  const closeDetail = () => setDetail(null);
+  const openDetail = (r) => { setEdits({}); setDetail(r); };
+  const closeDetail = () => { setEdits({}); setDetail(null); };
 
-  const saveEndDate = async (value) => {
+  // 상세 모달에서 고친 값은 "수정"을 눌러야 저장(그 전까지는 화면에만 반영)
+  const [edits, setEdits] = useState({});
+  const saveEndDate = (value) => setEdits((e) => ({ ...e, end_date: value || null }));
+  const saveRule = (patch) => setEdits((e) => ({ ...e, ...patch }));
+  const saveBusinessDay = (value) => setEdits((e) => ({ ...e, business_day_rule: value }));
+  const commitEdits = async () => {
     if (!detail) return;
-    setSaving(true);
-    try {
-      await db.updateRecurringRuleEndDate(detail.id, value || null);
-      setRules((prev) => prev.map((x) => (x.id === detail.id ? { ...x, end_date: value || null } : x)));
-      setDetail((d) => (d ? { ...d, end_date: value || null } : d));
-    } catch (e) { alert(e.message); } finally { setSaving(false); }
-  };
-
-  // 반복 시작일/주기 등 여러 칸을 한 번에 저장(상세 모달에서 바로 반영)
-  const saveRule = async (patch) => {
-    if (!detail) return;
+    const patch = { ...edits };
+    if (!Object.keys(patch).length) { closeDetail(); return; }
     setSaving(true);
     try {
       await db.updateRecurringRule(detail.id, patch);
       setRules((prev) => prev.map((x) => (x.id === detail.id ? { ...x, ...patch } : x)));
-      setDetail((d) => (d ? { ...d, ...patch } : d));
+      closeDetail();
     } catch (e) { alert(e.message); } finally { setSaving(false); }
   };
-
-  const saveBusinessDay = async (value) => {
-    if (!detail || detail.business_day_rule === value) return;
-    setSaving(true);
-    try {
-      await db.updateRecurringRuleBusinessDay(detail.id, value);
-      setRules((prev) => prev.map((x) => (x.id === detail.id ? { ...x, business_day_rule: value } : x)));
-      setDetail((d) => (d ? { ...d, business_day_rule: value } : d));
-    } catch (e) { alert(e.message); } finally { setSaving(false); }
+  // 상세 모달 "삭제": 스와이프 휴지통과 같은 확인 후 삭제, 삭제되면 모달 닫기
+  const deleteFromDetail = async () => {
+    if (!detail) return;
+    if (await del(detail)) closeDetail();
   };
 
   return (
@@ -222,7 +215,8 @@ export default function RecurringManage() {
             {items.map((r, i) => {
           const n = r._members?.length || 0;
           const card = (
-            <div className="tx-daygroup" style={{ marginTop: n > 1 ? 0 : (i === 0 ? 0 : 10), position: 'relative', zIndex: 1 }}>
+            // 종료일이 있는 반복: 종료된 그룹 카드처럼 흐리게
+            <div className="tx-daygroup" style={{ marginTop: n > 1 ? 0 : (i === 0 ? 0 : 10), position: 'relative', zIndex: 1, opacity: r.end_date ? 0.55 : 1 }}>
               <RuleCard
                 cats={cats}
                 r={r} userId={user.id} subLine={subLineOf(r)}
@@ -256,6 +250,7 @@ export default function RecurringManage() {
       {picking && <RecurrenceModal onClose={() => setPicking(false)} onSelect={onSelectPeriod} />}
 
       {detail && (() => {
+        const view = { ...detail, ...edits }; // 저장 전 고친 값까지 반영해 보여 줌
         const { dispType, dispName, dispEmoji, dispSource } = viewOf(detail, user.id);
         // 실적 제외 반복이면 원천 옆에 "(실적 제외)"(가계부 카드와 동일, 지출로 보이는 경우만)
         const srcLabel = dispSource && detail.exclude_performance && dispType === 'expense' ? `${dispSource} (실적 제외)` : dispSource;
@@ -303,7 +298,7 @@ export default function RecurringManage() {
                         options={detail._members.map((m) => [String(m.id), m.member?.nickname || '멤버'])}
                         onChange={(k) => {
                           const next = rules.find((x) => String(x.id) === k);
-                          if (next) setDetail({ ...next, _members: detail._members });
+                          if (next) { setEdits({}); setDetail({ ...next, _members: detail._members }); }
                         }}
                       />
                     ) : (
@@ -314,10 +309,10 @@ export default function RecurringManage() {
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
                   <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--k-tx-191722)', flex: 'none' }}>반복 기간</span>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                    <BareDate value={detail.start_date} disabled={saving} onChange={(v) => v && saveRule({ start_date: v, anchor_day: Number(v.slice(8, 10)) })} />
+                    <BareDate value={view.start_date} disabled={saving} onChange={(v) => v && saveRule({ start_date: v, anchor_day: Number(v.slice(8, 10)) })} />
                     <span style={{ fontSize: 13.25, color: 'var(--k-tx-a29ead)' }}>~</span>
-                    <BareDate value={detail.end_date || ''} placeholder="종료일 없음" min={detail.start_date} disabled={saving} onChange={(v) => v && saveEndDate(v)} />
-                    {detail.end_date && (
+                    <BareDate value={view.end_date || ''} placeholder="종료일 없음" min={view.start_date} disabled={saving} onChange={(v) => v && saveEndDate(v)} />
+                    {view.end_date && (
                       <button type="button" aria-label="종료일 지우기" onClick={(e) => { e.preventDefault(); e.stopPropagation(); saveEndDate(''); }} disabled={saving}
                         style={{ position: 'relative', zIndex: 2, width: 16, height: 16, borderRadius: '50%', border: 'none', background: 'var(--k-bg-e4e2e7)', color: '#fff', padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flex: 'none' }}>
                         <svg width="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round"><line x1="6" y1="6" x2="18" y2="18" /><line x1="18" y1="6" x2="6" y2="18" /></svg>
@@ -326,15 +321,20 @@ export default function RecurringManage() {
                   </span>
                 </div>
 
-                <PeriodEditor rule={detail} disabled={saving} onSave={saveRule} />
+                <PeriodEditor rule={view} disabled={saving} onSave={saveRule} />
 
-                {(detail.freq_unit === 'month' || detail.freq_unit === 'year') && (
+                {(view.freq_unit === 'month' || view.freq_unit === 'year') && (
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                     <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--k-tx-191722)' }}>영업일 처리</span>
-                    <BareSelect value={detail.business_day_rule || 'none'} options={Object.entries(BUSINESS_DAY_LABELS)} disabled={saving} onChange={saveBusinessDay} />
+                    <BareSelect value={view.business_day_rule || 'none'} options={Object.entries(BUSINESS_DAY_LABELS)} disabled={saving} onChange={saveBusinessDay} />
                   </div>
                 )}
               </div>
+
+              {/* 고친 값은 "수정"을 눌러야 저장 / 삭제는 스와이프 휴지통과 같음 */}
+              <button type="button" className="btn-ink-pill" style={{ marginTop: 4 }} disabled={saving} onClick={commitEdits}>{saving ? '저장 중…' : '수정'}</button>
+              <button type="button" onClick={deleteFromDetail} disabled={saving}
+                style={{ alignSelf: 'center', marginTop: -4, border: 'none', background: 'transparent', fontFamily: 'inherit', fontSize: 13, fontWeight: 600, color: 'var(--k-tx-a29ead)', cursor: 'pointer', padding: '6px 10px' }}>삭제</button>
             </div>
           </div>
         );
