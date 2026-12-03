@@ -946,15 +946,17 @@ export const db = {
       .order('created_at', { ascending: false }));
     // 내가 공동 총무인 그룹(0121) — 목록의 "공동 총무" 배지
     // 내 멤버 행: 공동 총무 여부 + 내 종료일자(지나면 그룹 목록에서 종료된 그룹처럼)
-    const { data: myRows } = await supabase.from('group_members').select('group_id, co_leader, end_date').eq('user_id', userId);
+    const { data: myRows } = await supabase.from('group_members').select('group_id, co_leader, start_date, end_date').eq('user_id', userId);
     const coSet = new Set((myRows || []).filter((r) => r.co_leader).map((r) => r.group_id));
     const myEnd = Object.fromEntries((myRows || []).filter((r) => r.end_date).map((r) => [r.group_id, r.end_date]));
+    const myStart = Object.fromEntries((myRows || []).filter((r) => r.start_date).map((r) => [r.group_id, r.start_date]));
     return groups.map((g) => ({
       ...g,
       owner_name: g.owner?.display_name || '',
       member_count: g.group_members?.[0]?.count ?? 0,
       my_co_leader: coSet.has(g.id),
       my_end_date: myEnd[g.id] || null,
+      my_start_date: myStart[g.id] || null,
     }));
   },
   // 내보내기: 내가 속한 그룹(소유/멤버)의 메타데이터와 멤버 목록만(결제·입금·공금 등 다른

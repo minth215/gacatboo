@@ -90,8 +90,11 @@ export default function Groups() {
   // 종료일자 당일까지는 진행 중(한국 시간 기준)
   const todayKst = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
   const pastDate = (d) => !!(d && d < todayKst);
-  const isEnded = (g) => pastDate(g.end_date) || pastDate(g.my_end_date);
-  const endOf = (g) => [g.end_date, g.my_end_date].filter(pastDate).sort()[0] || '';
+  // 그룹 카드의 기간은 내 멤버 기간(없으면 그룹 기간) — 종료 여부·정렬도 이 기간 기준
+  const startOf = (g) => g.my_start_date || g.start_date || '';
+  const endDateOf = (g) => g.my_end_date || g.end_date || '';
+  const isEnded = (g) => pastDate(endDateOf(g));
+  const endOf = (g) => endDateOf(g);
   const filterActive = filterCats.length > 0 || showEnded !== loadPrefs(user?.id).groupShowEnded;
 
   const filteredGroups = groups
@@ -105,8 +108,8 @@ export default function Groups() {
       const endedDiff = (isEnded(a) ? 1 : 0) - (isEnded(b) ? 1 : 0);
       if (endedDiff !== 0) return endedDiff;
       // 종료된 그룹끼리는 종료일자(그룹 종료일자·내 종료일자 중 먼저 지난 날) 최근 순
-      if (isEnded(a)) return endOf(b).localeCompare(endOf(a)) || (b.start_date || '').localeCompare(a.start_date || '');
-      return (b.start_date || '').localeCompare(a.start_date || '');
+      if (isEnded(a)) return endOf(b).localeCompare(endOf(a)) || startOf(b).localeCompare(startOf(a));
+      return startOf(b).localeCompare(startOf(a));
     });
 
   return (
@@ -210,9 +213,11 @@ export default function Groups() {
               <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 }}>
                 <span style={{ fontSize: 11, color: 'var(--k-tx-8b8798)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.description || '-'}</span>
                 <span style={{ fontSize: 10.5, color: 'var(--k-tx-a29ead)', flex: 'none', whiteSpace: 'nowrap' }}>
-                  {g.start_date
-                    ? (!g.end_date ? `${dotDate(g.start_date)} ~` : g.end_date === g.start_date ? dotDate(g.start_date) : `${dotDate(g.start_date)} ~ ${dotDate(g.end_date)}`)
-                    : ''}
+                  {(() => {
+                    const st = startOf(g); const en = endDateOf(g);
+                    if (!st) return en ? `~ ${dotDate(en)}` : '';
+                    return !en ? `${dotDate(st)} ~` : en === st ? dotDate(st) : `${dotDate(st)} ~ ${dotDate(en)}`;
+                  })()}
                 </span>
               </div>
             </div>
