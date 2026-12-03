@@ -91,6 +91,7 @@ export default function Groups() {
   const todayKst = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
   const pastDate = (d) => !!(d && d < todayKst);
   const isEnded = (g) => pastDate(g.end_date) || pastDate(g.my_end_date);
+  const endOf = (g) => [g.end_date, g.my_end_date].filter(pastDate).sort()[0] || '';
   const filterActive = filterCats.length > 0 || showEnded !== loadPrefs(user?.id).groupShowEnded;
 
   const filteredGroups = groups
@@ -103,6 +104,8 @@ export default function Groups() {
     .sort((a, b) => {
       const endedDiff = (isEnded(a) ? 1 : 0) - (isEnded(b) ? 1 : 0);
       if (endedDiff !== 0) return endedDiff;
+      // 종료된 그룹끼리는 종료일자(그룹 종료일자·내 종료일자 중 먼저 지난 날) 최근 순
+      if (isEnded(a)) return endOf(b).localeCompare(endOf(a)) || (b.start_date || '').localeCompare(a.start_date || '');
       return (b.start_date || '').localeCompare(a.start_date || '');
     });
 

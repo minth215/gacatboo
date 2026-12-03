@@ -972,7 +972,9 @@ export const db = {
     }).select().single());
     unwrap(await supabase.from('group_members').insert({
       // 총무/총대 본인의 시작일자도 그룹 시작일자와 같게
-      group_id: g.id, user_id: userId, role: 'owner', nickname: (nickname || '').trim(), start_date: start_date || null, end_date: end_date || null,
+      group_id: g.id, user_id: userId, role: 'owner', nickname: (nickname || '').trim(),
+      // 그룹 시작일자(없으면 만든 날)
+      start_date: start_date || new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10), end_date: end_date || null,
     }));
     return g;
   },
@@ -982,6 +984,10 @@ export const db = {
       category: patch.category, category_emoji: patch.category_emoji || '', color: patch.color || '',
       start_date: patch.start_date || null, end_date: patch.end_date || null,
     }).eq('id', id).select().single());
+    // 총무/총대(그룹을 만든 사람)의 시작일자는 그룹 시작일자와 같게
+    if (patch.start_date) {
+      await supabase.from('group_members').update({ start_date: patch.start_date }).eq('group_id', id).eq('role', 'owner');
+    }
     // 그룹 종료일자가 입력되면 멤버들의 종료일자도 함께 맞춤
     if (patch.end_date) {
       await supabase.from('group_members').update({ end_date: patch.end_date }).eq('group_id', id);
