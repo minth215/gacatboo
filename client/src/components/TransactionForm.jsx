@@ -360,7 +360,7 @@ function ItemRow({
 const TransactionForm = forwardRef(function TransactionForm({
   initial, groupId, onSaved, onClose, fixedType, defaultCategoryName, defaultAmount, defaultContentTemplate,
   onSubmit, topNotice, showPeriods, onScanBusyChange, initialPendingRecurrence,
-  settlementMembers, initialSettlementSplit, qtyLabel = '수량', groupBadge, initialLinkedFee, defaultTransferToName,
+  settlementMembers: settlementMembersAll, initialSettlementSplit, qtyLabel = '수량', groupBadge, initialLinkedFee, defaultTransferToName,
   // defaultTransferFromId: 새 이체의 출금 원천 기본값(공금 그룹: 그룹에 지정한 내 출금 수단)
   defaultTransferFromId,
   fixedSourceName, transferMembers, defaultTransferMemberId,
@@ -896,6 +896,14 @@ const TransactionForm = forwardRef(function TransactionForm({
   }, [isTransfer, editing, initialLinkedFee]);
 
   // 정산 그룹 결제 내역: 항목 행마다 참여 멤버 펼치기 + 멤버별 분담액(균등분배가 기본, 직접 수정 가능)
+  // 참여 멤버는 기록 날짜가 그 멤버의 시작일자~종료일자 사이인 멤버만(수정 중인 기록에 이미 들어 있던 멤버는 유지)
+  const savedSplitIds = new Set([
+    ...((initialSettlementSplit || []).map((r) => r.member_id)),
+    ...((Array.isArray(initial?.items) ? initial.items : []).flatMap((it) => (Array.isArray(it?.members) ? it.members.map((r) => r.member_id) : []))),
+  ]);
+  const settlementMembers = settlementMembersAll
+    ? settlementMembersAll.filter((m) => savedSplitIds.has(m.id) || !date || ((!m.start_date || m.start_date <= date) && (!m.end_date || m.end_date >= date)))
+    : settlementMembersAll;
   const showMemberSplit = !!settlementMembers?.length && type === 'expense';
   const primaryCode = getPrimary().code;
   const [travelCurrency] = useState(() => { const t = loadPrefs(user?.id).travelCurrency; return t && t !== primaryCode ? t : null; });

@@ -1430,6 +1430,16 @@ export const DepositForm = forwardRef(function DepositForm({ initial, sub, cats,
     memo: preset?.memo || '',
   });
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  // 멤버 선택지: 총무/총대가 입력할 때는 기록 날짜가 시작일자~종료일자 사이인 멤버만(정기 입금 설정 화면·멤버 본인은 그대로)
+  const inRangeOn = (m, d) => !d || ((!m.start_date || m.start_date <= d) && (!m.end_date || m.end_date >= d));
+  const memberOptions = (isOwner && !templateMode && members.length > 1)
+    ? members.filter((m) => inRangeOn(m, f.date) || (editing && String(m.id) === String(f.memberId)))
+    : members;
+  // 날짜를 바꿔 고른 멤버가 선택지에서 빠지면 선택 해제
+  useEffect(() => {
+    if (editing || !f.memberId || memberOptions.some((m) => String(m.id) === String(f.memberId))) return;
+    setF((x) => ({ ...x, memberId: '' }));
+  }, [f.date]); // eslint-disable-line react-hooks/exhaustive-deps
   const [amountMeta, setAmountMeta] = useState(recordMeta);
   const [memberExcludePerf, setMemberExcludePerf] = useState(!!initial?.exclude_performance); // 단일 금액 칸(멤버의 정산 입금 등)의 보조 화폐 정보
   const [amountLiveCurrency, setAmountLiveCurrency] = useState(recordMeta?.input_currency || 'KRW');
@@ -1975,10 +1985,11 @@ export const DepositForm = forwardRef(function DepositForm({ initial, sub, cats,
         <div style={rowStyle}>
           <span style={rowLabelStyle}>멤버</span>
           <select
-            value={f.memberId} onChange={(e) => setF({ ...f, memberId: e.target.value })} disabled={editing || members.length <= 1}
+            value={f.memberId} onChange={(e) => setF({ ...f, memberId: e.target.value })} disabled={editing || memberOptions.length <= 1}
             style={{ ...rowInputStyle, appearance: 'none', textAlignLast: 'right' }}
           >
-            {members.map((m) => <option key={m.id} value={m.id}>{m.nickname}</option>)}
+            {!editing && !memberOptions.some((m) => String(m.id) === String(f.memberId)) && <option value="">{memberOptions.length ? '멤버 선택' : '이 날짜에 참여 중인 멤버 없음'}</option>}
+            {memberOptions.map((m) => <option key={m.id} value={m.id}>{m.nickname}</option>)}
             {editing && !members.some((m) => String(m.id) === String(f.memberId)) && <option value={f.memberId}>{initial.member?.nickname || '멤버'}</option>}
           </select>
         </div>

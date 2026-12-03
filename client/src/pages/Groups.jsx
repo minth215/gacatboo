@@ -86,7 +86,11 @@ export default function Groups() {
   useEffect(() => { load(); }, [load]);
   useEffect(() => { db.listGroupCategories().then(setGroupCats).catch(() => setGroupCats([])); }, []);
 
-  const isEnded = (g) => !!(g.end_date && new Date(g.end_date) < new Date());
+  // 그룹이 끝났거나, 내 멤버 종료일자가 지났으면 종료된 그룹으로
+  // 종료일자 당일까지는 진행 중(한국 시간 기준)
+  const todayKst = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+  const pastDate = (d) => !!(d && d < todayKst);
+  const isEnded = (g) => pastDate(g.end_date) || pastDate(g.my_end_date);
   const filterActive = filterCats.length > 0 || showEnded !== loadPrefs(user?.id).groupShowEnded;
 
   const filteredGroups = groups
