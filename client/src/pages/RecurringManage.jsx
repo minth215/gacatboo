@@ -318,8 +318,8 @@ export default function RecurringManage() {
                     <span style={{ fontSize: 13.25, color: 'var(--k-tx-a29ead)' }}>~</span>
                     <BareDate value={detail.end_date || ''} placeholder="종료일 없음" min={detail.start_date} disabled={saving} onChange={(v) => v && saveEndDate(v)} />
                     {detail.end_date && (
-                      <button type="button" aria-label="종료일 지우기" onClick={() => saveEndDate('')} disabled={saving}
-                        style={{ width: 16, height: 16, borderRadius: '50%', border: 'none', background: 'var(--k-bg-e4e2e7)', color: '#fff', padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flex: 'none' }}>
+                      <button type="button" aria-label="종료일 지우기" onClick={(e) => { e.preventDefault(); e.stopPropagation(); saveEndDate(''); }} disabled={saving}
+                        style={{ position: 'relative', zIndex: 2, width: 16, height: 16, borderRadius: '50%', border: 'none', background: 'var(--k-bg-e4e2e7)', color: '#fff', padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flex: 'none' }}>
                         <svg width="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round"><line x1="6" y1="6" x2="18" y2="18" /><line x1="18" y1="6" x2="6" y2="18" /></svg>
                       </button>
                     )}
@@ -346,11 +346,12 @@ export default function RecurringManage() {
 // 테두리 없는 날짜 편집: 보이는 글자(YYYY.MM.DD)는 직접 그리고, 투명한 date input 을 위에 덮어 탭만 받는다.
 function BareDate({ value, onChange, placeholder = '', min, disabled }) {
   return (
-    <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
+    // 투명 날짜 입력칸이 글자 영역 밖(옆의 X 버튼 위)으로 넘치지 않게 잘라 둠(모바일 date 입력은 최소 너비가 있음)
+    <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', overflow: 'hidden' }}>
       <span style={{ fontSize: 13.25, color: value ? 'var(--k-tx-191722)' : 'var(--k-tx-b7b3bd)', pointerEvents: 'none', whiteSpace: 'nowrap' }}>{value ? dotDate(value) : placeholder}</span>
       <input
         type="date" value={value || ''} min={min || undefined} disabled={disabled} onChange={(e) => onChange(e.target.value)}
-        style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0, border: 'none', padding: 0, margin: 0, cursor: 'pointer' }}
+        style={{ position: 'absolute', inset: 0, width: '100%', minWidth: 0, maxWidth: '100%', height: '100%', opacity: 0, border: 'none', padding: 0, margin: 0, cursor: 'pointer' }}
       />
     </span>
   );
