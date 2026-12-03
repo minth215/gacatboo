@@ -1,6 +1,6 @@
 import { useId } from 'react';
 
-// 놀깅 스타일 빼꼼 고양이 (시안 그대로). clip-path id 충돌 방지를 위해 인스턴스별 고유 id 사용.
+// 놀깅 스타일 빼꼼 고양이 (시안 그대로, 눈은 파비콘과 같은 비율: 동공 r5 · 하이라이트 r2.5). clip-path id 충돌 방지를 위해 인스턴스별 고유 id 사용.
 export default function CatMascot({ width = 70, style }) {
   const raw = useId();
   const clip = `catShape-${raw.replace(/[^a-zA-Z0-9]/g, '')}`;
@@ -21,10 +21,10 @@ export default function CatMascot({ width = 70, style }) {
         <path d="M52.7 10 Q52.5 5.5 48 7.8 C40 5 34 7 32 12 C38 22 48 30 64 32 C60 20 54 12 52.7 10 Z" fill="#191722" />
       </g>
       <g style={{ animation: 'cat-blink 4s infinite', transformOrigin: '23px 26px' }}>
-        <circle cx="23" cy="26" r="6.5" fill="#ffd43b" /><circle cx="23.6" cy="26.6" r="4.6" fill="#191722" /><circle cx="20.6" cy="23.8" r="1.3" fill="#fff" />
+        <circle cx="23" cy="26" r="6.5" fill="#ffd43b" /><circle cx="23.2" cy="26.6" r="5" fill="#191722" /><circle cx="20.6" cy="23.8" r="2.5" fill="#fff" />
       </g>
       <g style={{ animation: 'cat-blink 4s infinite', transformOrigin: '41px 26px' }}>
-        <circle cx="41" cy="26" r="6.5" fill="#ffd43b" /><circle cx="41.6" cy="26.6" r="4.6" fill="#191722" /><circle cx="38.6" cy="23.8" r="1.3" fill="#fff" />
+        <circle cx="41" cy="26" r="6.5" fill="#ffd43b" /><circle cx="41.2" cy="26.6" r="5" fill="#191722" /><circle cx="38.6" cy="23.8" r="2.5" fill="#fff" />
       </g>
     </svg>
   );
