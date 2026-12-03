@@ -1,9 +1,11 @@
 import { createPortal } from 'react-dom';
 
 // 반복 관리 필터 하단 모달(그룹 페이지 필터와 같은 모양). 선택은 바로 반영되고 "적용하기"는 모달만 닫는다.
-// types: [] = 전체, ['expense','income','transfer'] 중 여러 개 / scopes: [] = 전체, ['personal','group'] / showEnded: 종료일이 있는 반복 표시
+// type: 'all' | 'income' | 'expense' | 'transfer'(가계부 필터와 같은 탭) / scopes: [] = 전체, ['personal','group']
+// showEnded: 종료일이 지난 반복 표시(기본 숨김)
 const toggleIn = (arr, v) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
-export const RECURRING_FILTER_DEFAULT = { types: [], scopes: [], showEnded: true };
+const TYPES = [['all', '전체'], ['income', '수입'], ['expense', '지출'], ['transfer', '이체']];
+export const RECURRING_FILTER_DEFAULT = { type: 'all', scopes: [], showEnded: false };
 
 export default function RecurringFilterSheet({ filter, setFilter, onClose }) {
   const chipRow = (label, key, options) => (
@@ -32,11 +34,19 @@ export default function RecurringFilterSheet({ filter, setFilter, onClose }) {
           <div style={{ fontSize: 16, fontWeight: 800, color: 'var(--k-tx-191722)', letterSpacing: '-.3px' }}>필터</div>
           <button type="button" onClick={() => setFilter(RECURRING_FILTER_DEFAULT)} style={{ border: 'none', background: 'transparent', fontFamily: 'inherit', fontSize: 12.25, fontWeight: 700, color: 'var(--k-tx-8b8798)', cursor: 'pointer', padding: '4px 2px' }}>초기화</button>
         </div>
-        {chipRow('유형', 'types', [['expense', '지출'], ['income', '수입'], ['transfer', '이체']])}
+        {/* 유형: 가계부 필터와 같은 탭(하나만) */}
+        <div style={{ marginTop: 16, display: 'flex', background: 'var(--k-bg-f4f2f0)', borderRadius: 999, padding: 3, flex: 'none' }}>
+          {TYPES.map(([k, label]) => (
+            <button
+              key={k} type="button" onClick={() => setFilter((f) => ({ ...f, type: k }))}
+              style={{ flex: 1, border: 'none', borderRadius: 999, padding: '9px 0', fontFamily: 'inherit', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', background: filter.type === k ? 'var(--k-bg-fff)' : 'transparent', color: filter.type === k ? 'var(--k-tx-191722)' : 'var(--k-tx-8b8798)' }}
+            >{label}</button>
+          ))}
+        </div>
         {chipRow('구분', 'scopes', [['personal', '개인'], ['group', '그룹']])}
         <div style={{ flex: 'none', marginTop: 22, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <span style={{ fontSize: 12.75, fontWeight: 700, color: 'var(--k-tx-191722)' }}>종료된 반복 표시</span>
-          <button type="button" role="switch" aria-checked={filter.showEnded} aria-label="종료된 반복 표시"
+          <span style={{ fontSize: 12.75, fontWeight: 700, color: 'var(--k-tx-191722)' }}>종료된 반복 항목 표시</span>
+          <button type="button" role="switch" aria-checked={filter.showEnded} aria-label="종료된 반복 항목 표시"
             className={`ios-toggle${filter.showEnded ? ' on' : ''}`} onClick={() => setFilter((f) => ({ ...f, showEnded: !f.showEnded }))}>
             <span className="ios-toggle-knob" />
           </button>

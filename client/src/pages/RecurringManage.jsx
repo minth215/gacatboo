@@ -81,7 +81,10 @@ export default function RecurringManage() {
   // 필터(검색 버튼 오른쪽): 유형·개인/그룹·종료된 반복 표시
   const [filterOpen, setFilterOpen] = useState(false);
   const [filter, setFilter] = useState(RECURRING_FILTER_DEFAULT);
-  const filterActive = filter.types.length > 0 || filter.scopes.length > 0 || filter.showEnded !== RECURRING_FILTER_DEFAULT.showEnded;
+  // 종료된 반복: 종료일이 지난 것(종료일 당일까지는 진행 중)
+  const todayStr = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+  const isEnded = (r) => !!r.end_date && r.end_date < todayStr;
+  const filterActive = filter.type !== 'all' || filter.scopes.length > 0 || filter.showEnded !== RECURRING_FILTER_DEFAULT.showEnded;
   const subLineOf = (r) => {
     const { dispName, dispSource } = viewOf(r, user.id);
     return [dispName, dispSource, periodDetailLabel(r)].filter(Boolean).join(' · ');
@@ -99,7 +102,7 @@ export default function RecurringManage() {
     ? [r.group_id, r.content, r.leader_category_name, r.deposit_source_name, r.freq_unit, r.freq_interval, (r.weekdays || []).join(','),
       periodDetailLabel(r), r.business_day_rule || 'none', r.amount, r.input_currency || '', r.input_amount ?? '',
       // 종료일이 채워진 멤버는 진행 중 묶음에서 빠지고, 종료된 멤버끼리 따로 묶음
-      r.end_date ? 'ended' : 'active'].join('|')
+      isEnded(r) ? 'ended' : 'active'].join('|')
     : null);
   const mergedRules = (() => {
     const out = []; const byKey = {};
@@ -118,9 +121,9 @@ export default function RecurringManage() {
     });
   })();
   const filteredRules = mergedRules.filter((r) => {
-    if (filter.types.length && !filter.types.includes(viewOf(r, user.id).dispType)) return false;
+    if (filter.type !== 'all' && viewOf(r, user.id).dispType !== filter.type) return false;
     if (filter.scopes.length && !filter.scopes.includes(r.group_id ? 'group' : 'personal')) return false;
-    if (!filter.showEnded && r.end_date) return false;
+    if (!filter.showEnded && isEnded(r)) return false;
     return true;
   });
   const shownRulesRaw = term
@@ -132,8 +135,8 @@ export default function RecurringManage() {
       label: RECURRENCE_PRESETS.find((p) => p.key === key)?.label || key,
       items: shownRulesRaw.filter((r) => presetOf(r) === key).sort((a, b) => {
         const ka = sortKey(a), kb = sortKey(b);
-        // 종료일이 있는(종료된) 반복은 그 묶음의 맨 뒤
-        return (a.end_date ? 1 : 0) - (b.end_date ? 1 : 0) || ka[0] - kb[0] || ka[1] - kb[1] || (a.content || '').localeCompare(b.content || '', 'ko');
+        // 종료된(종료일이 지난) 반복은 그 묶음의 맨 뒤
+        return (isEnded(a) ? 1 : 0) - (isEnded(b) ? 1 : 0) || ka[0] - kb[0] || ka[1] - kb[1] || (a.content || '').localeCompare(b.content || '', 'ko');
       }),
     }))
     .filter((sec) => sec.items.length);
@@ -235,8 +238,8 @@ export default function RecurringManage() {
             {items.map((r, i) => {
           const n = r._members?.length || 0;
           const card = (
-            // 종료일이 있는 반복: 종료된 그룹 카드처럼 흐리게
-            <div className="tx-daygroup" style={{ marginTop: n > 1 ? 0 : (i === 0 ? 0 : 10), position: 'relative', zIndex: 1, opacity: r.end_date ? 0.55 : 1 }}>
+            // 종료일이 지난 반복: 종료된 그룹 카드처럼 흐리게
+            <div className="tx-daygroup" style={{ marginTop: n > 1 ? 0 : (i === 0 ? 0 : 10), position: 'relative', zIndex: 1, opacity: isEnded(r) ? 0.55 : 1 }}>
               <RuleCard
                 cats={cats}
                 r={r} userId={user.id} subLine={subLineOf(r)}
@@ -352,9 +355,9 @@ export default function RecurringManage() {
               </div>
 
               {/* 고친 값은 "수정"을 눌러야 저장 / 삭제는 스와이프 휴지통과 같음 */}
-              <button type="button" className="btn-ink-pill" style={{ marginTop: 4 }} disabled={saving} onClick={commitEdits}>{saving ? '저장 중…' : '수정'}</button>
+              <button type="button" className="btn-ink-pill" style={{ marginTop: 4, height: 44, fontSize: 14 }} disabled={saving} onClick={commitEdits}>{saving ? '저장 중…' : '수정'}</button>
               <button type="button" onClick={deleteFromDetail} disabled={saving}
-                style={{ alignSelf: 'center', marginTop: -4, border: 'none', background: 'transparent', fontFamily: 'inherit', fontSize: 13, fontWeight: 600, color: 'var(--k-tx-a29ead)', cursor: 'pointer', padding: '6px 10px' }}>삭제</button>
+                style={{ alignSelf: 'center', marginTop: -10, marginBottom: -6, border: 'none', background: 'transparent', fontFamily: 'inherit', fontSize: 13, fontWeight: 600, color: '#FF4358', cursor: 'pointer', padding: '2px 10px' }}>삭제</button>
             </div>
           </div>
         );
