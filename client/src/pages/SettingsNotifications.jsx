@@ -13,9 +13,6 @@ const EVENT_LABELS = {
   co_leader_assigned: '공동 총무 지정',
 };
 
-// 같은 토글로 함께 켜고 끄는 변형 알림(변형 키 → 기본 키)
-const LINKED_KEYS = { co_leader_assigned_pool: 'co_leader_assigned' };
-
 function Toggle({ on, onClick, disabled, label }) {
   return (
     <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled}
@@ -40,8 +37,7 @@ export default function SettingsNotifications() {
       db.listNotificationEventPrefs().catch(() => []),
     ]).then(([settings, tpls, prefRows]) => {
       setPushEnabledState(!!settings?.push_enabled);
-      // 공금 그룹용 변형 템플릿(…_pool, 0140)은 기본 항목 토글로 함께 켜고 끔
-      setTemplates((tpls || []).filter((t) => t.active && !LINKED_KEYS[t.event_key]));
+      setTemplates((tpls || []).filter((t) => t.active));
       const m = {};
       (prefRows || []).forEach((p) => { m[p.event_key] = p.enabled; });
       setPrefs(m);
@@ -72,11 +68,7 @@ export default function SettingsNotifications() {
     if (busy) return;
     const next = !(prefs[eventKey] ?? true);
     setPrefs((prev) => ({ ...prev, [eventKey]: next }));
-    try {
-      await db.setNotificationEventPref(user.id, eventKey, next);
-      const linked = Object.keys(LINKED_KEYS).filter((k) => LINKED_KEYS[k] === eventKey);
-      for (const k of linked) await db.setNotificationEventPref(user.id, k, next).catch(() => {});
-    }
+    try { await db.setNotificationEventPref(user.id, eventKey, next); }
     catch (e) { alert(e.message); setPrefs((prev) => ({ ...prev, [eventKey]: !next })); }
   };
 

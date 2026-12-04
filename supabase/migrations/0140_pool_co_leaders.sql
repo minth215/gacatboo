@@ -3,7 +3,7 @@
 --   · pool_can_write(group_id): 그룹 총무이거나 공동 총무(group_members.co_leader)
 --   · 거래 내역 RPC(입력·수정·삭제·온누리) 권한을 pool_can_write 로, 테이블 직접 쓰기도 같은 조건(RLS)
 --     멤버는 조회만
---   · 알림 템플릿 co_leader_assigned_pool: 공금 그룹 공동 총무 지정(정산 수단 안내 없음)
+--   · 공동 총무 지정 알림은 정산 그룹과 같은 co_leader_assigned 사용(0141)
 -- 0139 이후 실행. 여러 번 실행해도 안전.
 -- =====================================================================
 
@@ -136,7 +136,3 @@ create policy pfem_write on public.pooled_fund_expense_members for all to authen
     where e.id = pooled_fund_expense_members.expense_id and public.pool_can_write(e.group_id)))
   with check (exists (select 1 from public.pooled_fund_expenses e
     where e.id = pooled_fund_expense_members.expense_id and public.pool_can_write(e.group_id)));
-
-insert into public.notification_templates (event_key, title_template, body_template, emoji, color) values
-  ('co_leader_assigned_pool', '공동 총무 지정', '{group_name} 그룹의 공동 총무로 지정되었어요. 이제 거래 내역을 입력할 수 있어요.', '🤝', '#EEEBFE')
-on conflict (event_key) do nothing;
