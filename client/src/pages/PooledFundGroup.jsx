@@ -63,7 +63,10 @@ export default function PooledFundGroup({ gid, group, members, isOwner, leaderNa
     const mine = expenseMembers.filter((x) => x.member_id === m.id);
     const used = mine.filter((x) => !incomeIds.has(x.expense_id)).reduce((s, x) => s + Number(x.amount), 0);
     const income = mine.filter((x) => incomeIds.has(x.expense_id)).reduce((s, x) => s + Number(x.amount), 0);
-    return { ...m, transferred, used, income, remaining: transferred + income - used };
+    const mt = transfers.filter((t) => t.member_id === m.id);
+    const depositIn = mt.filter((t) => t.direction !== 'out').reduce((s, t) => s + Number(t.amount), 0);
+    const withdrawOut = mt.filter((t) => t.direction === 'out').reduce((s, t) => s + Number(t.amount), 0);
+    return { ...m, transferred, used, income, depositIn, withdrawOut, remaining: transferred + income - used };
   });
 
   const myMemberId = members.find((m) => m.user_id === userId)?.id;
@@ -108,9 +111,8 @@ export default function PooledFundGroup({ gid, group, members, isOwner, leaderNa
                 <span style={{ fontSize: 13.25, fontWeight: 700, color: 'var(--k-tx-191722)' }}>{fmtNum(m.remaining)}</span>
               </div>
               <div style={{ marginTop: 6, fontSize: 10.75, color: 'var(--k-tx-a29ead)' }}>
-                <span style={{ color: m.used > m.transferred ? '#FF6F91' : 'var(--k-tx-a29ead)' }}>{fmtNum(m.transferred)} 원 이체</span>
-                {m.income > 0 && <>{' · '}{fmtNum(m.income)} 원 수입</>}
-                {' · '}{fmtNum(m.used)} 원 사용
+                {/* 그 멤버의 공금 통장 입금·출금 합계 */}
+                {fmtNum(m.depositIn)} 원 입금{' · '}{fmtNum(m.withdrawOut)} 원 출금
               </div>
             </div>
           ))}
