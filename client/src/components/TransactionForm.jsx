@@ -213,7 +213,7 @@ function transferSources(tree, excludeTypes, selectedId) {
 
 function ItemRow({
   item, idx, canRemove, qtyLabel, settlementMembers, isTransfer, sources, itemNameSuggestions, onName, onQty, onAmount, onCurrencyChange, onRemove, onToggleExpand, onToggleMember, onFromSource, onToSource,
-  isSettlement, recentExpenses, onTarget, usedTargetIds, allowNegative, autoFocusAmount, defaultCurrency, bookFx,
+  isSettlement, recentExpenses, onTarget, usedTargetIds, allowNegative, autoFocusAmount, defaultCurrency, bookFx, noQty = false,
 }) {
   const [nameFocused, setNameFocused] = useState(false);
   // 참여 멤버 금액 입력: 누르면 지금 금액이 placeholder 가 되고 새로 입력(정산 현황 금액 수정과 같은 동작)
@@ -222,7 +222,7 @@ function ItemRow({
   const [liveCurrency, setLiveCurrency] = useState(item.currencyMeta?.input_currency || 'KRW');
   const rankedNameSuggestions = nameSuggestOpen ? rankSuggestions(itemNameSuggestions || [], item.name) : [];
   const hasSplit = !!settlementMembers?.length;
-  const cols = (isTransfer || isSettlement) ? '1fr 84px' : hasSplit ? '1fr 14px 46px 84px' : '1fr 46px 84px';
+  const cols = (isTransfer || isSettlement) ? '1fr 84px' : hasSplit ? (noQty ? '1fr 14px 84px' : '1fr 14px 46px 84px') : (noQty ? '1fr 84px' : '1fr 46px 84px');
   const sourceSelectStyle = { flex: 1, minWidth: 0, border: 'none', background: 'transparent', fontFamily: 'inherit', fontSize: 12.5, color: 'var(--k-tx-191722)', outline: 'none', appearance: 'none' };
   return (
     <div>
@@ -304,7 +304,7 @@ function ItemRow({
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9" /></svg>
           </button>
         )}
-        {!isTransfer && !isSettlement && (
+        {!isTransfer && !isSettlement && !noQty && (
           <input
             type="text" inputMode="numeric" placeholder="1" value={item.qty} onChange={(e) => onQty(e.target.value)}
             style={{ border: 'none', background: 'transparent', fontFamily: 'inherit', fontSize: 13.5, color: 'var(--k-tx-191722)', outline: 'none', textAlign: 'center', minWidth: 0 }}
@@ -768,7 +768,8 @@ const TransactionForm = forwardRef(function TransactionForm({
 
   const catOptions = useMemo(() => categories.filter((c) => c.type === type), [categories, type]);
   const selCategory = categories.find((c) => String(c.id) === String(categoryId));
-  const isSettlement = type === 'income' && selCategory?.name === '정산';
+  // 공금 이체(출금=수입)는 분류가 정산이어도 정산 대상은 서버가 자동으로(마지막 입금) — 일반 내용/금액 표
+  const isSettlement = type === 'income' && selCategory?.name === '정산' && !poolTransfer;
   // "결제 대금" 분류: 분류 다음에 "카드"(신용카드 세부 항목) 필드. 원천은 카드 그룹 제외, 카드의 연결 계좌·청구 기간 금액 자동 채움
   const isBillCat = type === 'expense' && (selCategory?.name === '결제 대금' || (categoryId === SNAP && initial?.category_name === '결제 대금'));
   const [billCardId, setBillCardId] = useState(initial?.card_bill_source_id ? String(initial.card_bill_source_id) : '');
@@ -901,24 +902,21 @@ const TransactionForm = forwardRef(function TransactionForm({
     });
   }, [isTransfer, sourcesFlat, initial, defaultTransferToName, defaultTransferFromId]);
 
-  // 공금 이체: 공금 통장 쪽 고정 + 멤버 원천은 방향에 맞는 칸으로 옮김
+  // 공금 이체(입금=지출 폼, 출금=수입 폼): 본인 기록만 분류·원천(카드 그룹·공금 통장 제외)
   const poolSrcId = poolTransfer?.sourceId != null ? String(poolTransfer.sourceId) : '';
   const poolDir = poolTransfer?.direction;
-  // 총무가 다른 멤버 이름으로 대신 입력: 멤버 원천은 고를 수 없고 그 멤버의 원천 이름만 표시('pm' = 멤버 원천 자리표시)
+  // 다른 멤버의 기록(총무가 대신 입력/조회): 개인 원천·분류는 보이지도 입력하지도 않음
   const poolOther = !!poolTransfer && !!transferMemberId && poolTransfer.myMemberId != null && String(transferMemberId) !== String(poolTransfer.myMemberId);
+  const poolSourceTree = poolTransfer
+    ? (type === 'income' ? depositableTree(sources, sourceId) : transferSources(sources, ['credit'], sourceId))
+      .map((t) => ({ ...t, children: (t.children || []).filter((c) => String(c.id) !== poolSrcId || String(c.id) === String(sourceId)) }))
+    : null;
+  // 새 기록: 원천 기본값 = 그룹에 지정한 내 송금 수단(없으면 주 정산 수단)
   useEffect(() => {
-    if (!poolTransfer || !poolSrcId || !sourcesFlat.length) return;
-    setItems((prev) => {
-      if (prev.length !== 1) return prev;
-      const cur = prev[0];
-      let mine = [cur.fromSourceId, cur.toSourceId].find((v) => v && String(v) !== poolSrcId) || '';
-      if (poolOther) mine = 'pm';
-      else if (mine === 'pm') mine = (!editing && defaultTransferFromId && defaultTransferFromId !== 'settle') ? String(defaultTransferFromId) : '';
-      const next = poolDir === 'out' ? { fromSourceId: poolSrcId, toSourceId: mine } : { fromSourceId: mine, toSourceId: poolSrcId };
-      return next.fromSourceId === cur.fromSourceId && next.toSourceId === cur.toSourceId ? prev : [{ ...cur, ...next }];
-    });
-  }, [poolDir, poolSrcId, sourcesFlat, initial, poolOther]);
-  const poolLocked = (key) => !!poolTransfer && !!poolSrcId && ((key === 'to' && poolDir !== 'out') || (key === 'from' && poolDir === 'out'));
+    if (!poolTransfer || editing || sourceId || !sourcesFlat.length) return;
+    const fromId = defaultTransferFromId === 'settle' ? sourcesFlat.find((x) => x.parent_id != null && x.is_primary_settle)?.id : defaultTransferFromId;
+    if (fromId && sourcesFlat.some((x) => String(x.id) === String(fromId))) setSourceId(String(fromId));
+  }, [sourcesFlat, defaultTransferFromId]);
 
   // 수정 화면: 이체에 연결된 수수료 기록이 이미 있으면 그대로 복원(비동기로 나중에 도착해도 반영)
   useEffect(() => {
@@ -1159,8 +1157,9 @@ const TransactionForm = forwardRef(function TransactionForm({
       contentInputRef.current?.focus();
       return;
     }
-    if (!isTransfer && !categoryId) return promptRequiredSelect(categorySelectRef, '분류를 선택해 주세요');
-    if (!isTransfer && !fixedSourceName && !sourceId && !payerIsOther) return promptRequiredSelect(sourceSelectRef, '원천을 선택해 주세요');
+    // 공금 이체: 다른 멤버의 기록(총무 대신 입력)은 분류·원천 없음(그 멤버의 송금 수단으로 연결)
+    if (!isTransfer && !poolOther && !categoryId) return promptRequiredSelect(categorySelectRef, '분류를 선택해 주세요');
+    if (!isTransfer && !poolOther && !fixedSourceName && !sourceId && !payerIsOther) return promptRequiredSelect(sourceSelectRef, '원천을 선택해 주세요');
     if (isTransfer && !items[0]?.fromSourceId) return promptRequiredSelect('transfer-from-source-select', '출금 수단을 선택해 주세요');
     if (isTransfer && !items[0]?.toSourceId) return promptRequiredSelect('transfer-to-source-select', '입금 수단을 선택해 주세요');
     if (isTransfer && items[0].fromSourceId === items[0].toSourceId) { showToast('입금 수단과 출금 수단이 동일합니다'); return; }
@@ -1376,7 +1375,9 @@ const TransactionForm = forwardRef(function TransactionForm({
       {tfShowUnit ? cur : ''}
     </span>
   );
-  const tableCols = (isTransfer || isSettlement) ? '1fr 84px' : showMemberSplit ? '1fr 14px 46px 84px' : '1fr 46px 84px';
+  // 공금 이체: 수량 없이 내용/금액
+  const noQty = !!poolTransfer;
+  const tableCols = (isTransfer || isSettlement) ? '1fr 84px' : showMemberSplit ? (noQty ? '1fr 14px 84px' : '1fr 14px 46px 84px') : (noQty ? '1fr 84px' : '1fr 46px 84px');
 
   return (
     <form onSubmit={readOnly ? (e) => e.preventDefault() : submit}>
@@ -1398,8 +1399,8 @@ const TransactionForm = forwardRef(function TransactionForm({
       )}
       {poolTransfer && !readOnly && (
         <div className="type-pill">
-          <button type="button" className={`transfer ${poolDir !== 'out' ? 'active' : ''}`} onClick={() => poolTransfer.onDirection('in')}>입금</button>
-          <button type="button" className={`transfer ${poolDir === 'out' ? 'active' : ''}`} onClick={() => poolTransfer.onDirection('out')}>출금</button>
+          <button type="button" className={`expense ${poolDir !== 'out' ? 'active' : ''}`} onClick={() => { switchType('expense'); poolTransfer.onDirection('in'); }}>입금</button>
+          <button type="button" className={`income ${poolDir === 'out' ? 'active' : ''}`} onClick={() => { switchType('income'); poolTransfer.onDirection('out'); }}>출금</button>
         </div>
       )}
       {!fixedType && (
@@ -1520,14 +1521,14 @@ const TransactionForm = forwardRef(function TransactionForm({
           </div>
         )}
 
-        {!isTransfer && readOnly && (
+        {!isTransfer && readOnly && !poolOther && (
           // 조회 전용: 기록에 저장된(총무/총대가 정한) 분류 그대로
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '6px 0' }}>
             <span style={rowLabelStyle}>분류</span>
             <span style={{ ...rowInputStyle }}>{initial?.category_emoji ? `${initial.category_emoji} ` : ''}{initial?.category_name || '—'}</span>
           </div>
         )}
-        {!isTransfer && !readOnly && (
+        {!isTransfer && !readOnly && !poolOther && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '6px 0' }}>
             <span style={rowLabelStyle}>분류</span>
             <select
@@ -1572,7 +1573,7 @@ const TransactionForm = forwardRef(function TransactionForm({
             <span style={{ flex: 1, textAlign: 'right', fontSize: 13.5, fontWeight: 600, color: 'var(--k-tx-191722)' }}>{fixedSourceName}</span>
           </div>
         )}
-        {!isTransfer && !fixedSourceName && !readOnly && !payerIsOther && (
+        {!isTransfer && !fixedSourceName && !readOnly && !payerIsOther && !poolOther && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '6px 0' }}>
             <span style={rowLabelStyle}>원천</span>
             <select
@@ -1587,7 +1588,7 @@ const TransactionForm = forwardRef(function TransactionForm({
               {sourceId === SNAP && <option value={SNAP}>{initial?.source_name} (기존)</option>}
               {/* 수입은 신용카드·체크카드 원천 그룹 제외(이미 선택돼 있던 값은 유지) */}
               {/* 결제 대금 분류도 카드 그룹 제외(카드값이 빠져나갈 계좌) */}
-              {(isBillCat ? transferSources(sources, ['credit', 'check'], sourceId) : type === 'income' ? depositableTree(sources, sourceId) : sources).map((top) => (
+              {(poolTransfer ? poolSourceTree : isBillCat ? transferSources(sources, ['credit', 'check'], sourceId) : type === 'income' ? depositableTree(sources, sourceId) : sources).map((top) => (
                 top.children?.length ? (
                   <optgroup key={top.id} label={top.name}>
                     {String(sourceId) === String(top.id) && <option value={top.id}>{top.name}</option>}
@@ -1623,7 +1624,7 @@ const TransactionForm = forwardRef(function TransactionForm({
         <div style={{ marginTop: 6, display: 'grid', gridTemplateColumns: tableCols, gap: 8, padding: '8px 0', borderTop: '1px dashed var(--k-bd-cfccd4)', borderBottom: '1px dashed var(--k-bd-cfccd4)' }}>
           <span style={{ fontSize: 13.5, fontWeight: 400, color: 'var(--k-tx-8b8798)' }}>내용</span>
           {showMemberSplit && <span />}
-          {!isTransfer && !isSettlement && <span style={{ fontSize: 13.5, fontWeight: 400, color: 'var(--k-tx-8b8798)', textAlign: 'center' }}>{qtyLabel}</span>}
+          {!isTransfer && !isSettlement && !noQty && <span style={{ fontSize: 13.5, fontWeight: 400, color: 'var(--k-tx-8b8798)', textAlign: 'center' }}>{qtyLabel}</span>}
           <span style={{ fontSize: 13.5, fontWeight: 400, color: 'var(--k-tx-8b8798)', textAlign: 'right' }}>금액</span>
         </div>
 
@@ -1633,18 +1634,10 @@ const TransactionForm = forwardRef(function TransactionForm({
             {[
               ['from', '출금 수단 선택', 'transfer-from-source-select', items[0]?.fromSourceId, transferSources(sources, ['credit'], items[0]?.fromSourceId), (v) => updateItem(0, { fromSourceId: v }), tfFrom, onTfFrom, fromCur, '-'],
               ['to', '입금 수단 선택', 'transfer-to-source-select', items[0]?.toSourceId, depositableTree(sources, items[0]?.toSourceId), (v) => updateItem(0, { toSourceId: v }), tfTo, onTfTo, toCur, '+'],
-            ].map(([key, ph, sid, val, tree0, onSrc, amt, onAmt, cur, sign]) => {
-              // 공금 이체: 공금 통장 칸은 고정, 반대 칸에서는 공금 통장 제외
-              const locked = poolLocked(key);
-              const tree = poolTransfer && poolSrcId && !locked
-                ? tree0.map((t) => ({ ...t, children: (t.children || []).filter((c) => String(c.id) !== poolSrcId) }))
-                : tree0;
-              // 다른 멤버의 기록: 그 멤버의 개인 원천 칸은 숨기고(보이지도 입력하지도 않음), 부호 없이 금액만
-              if (poolOther && !locked) return null;
-              return (
+            ].map(([key, ph, sid, val, tree, onSrc, amt, onAmt, cur, sign]) => (
               <div key={key} style={{ ...tfGrid, padding: '7px 0' }}>
-                <select id={sid} value={val || ''} onChange={(e) => onSrc(e.target.value)} disabled={readOnly || locked}
-                  style={{ minWidth: 0, border: 'none', background: 'transparent', fontFamily: 'inherit', fontSize: 13.5, color: val ? 'var(--k-tx-191722)' : 'var(--k-tx-a29ead)', outline: 'none', appearance: 'none', ...(locked ? { opacity: 1, WebkitTextFillColor: 'var(--k-tx-191722)' } : {}) }}>
+                <select id={sid} value={val || ''} onChange={(e) => onSrc(e.target.value)} disabled={readOnly}
+                  style={{ minWidth: 0, border: 'none', background: 'transparent', fontFamily: 'inherit', fontSize: 13.5, color: val ? 'var(--k-tx-191722)' : 'var(--k-tx-a29ead)', outline: 'none', appearance: 'none' }}>
                   <option value="">{ph}</option>
                   {tree.map((top) => (top.children?.length ? (
                     <optgroup key={top.id} label={top.name}>
@@ -1652,7 +1645,7 @@ const TransactionForm = forwardRef(function TransactionForm({
                     </optgroup>
                   ) : null))}
                 </select>
-                <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--k-tx-191722)', textAlign: 'center' }}>{poolOther ? '' : sign}</span>
+                <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--k-tx-191722)', textAlign: 'center' }}>{sign}</span>
                   {/* 금액: 전용 키패드(화폐는 원천의 금액 화폐로 고정) */}
                   {readOnly ? (
                     <span style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--k-tx-191722)', textAlign: 'right' }}>{amt === '' ? '' : Number(amt).toLocaleString('ko-KR', { maximumFractionDigits: 2 })}</span>
@@ -1661,8 +1654,7 @@ const TransactionForm = forwardRef(function TransactionForm({
                   )}
                   {tfUnit(cur)}
               </div>
-              );
-            })}
+            ))}
           </div>
         )}
 
@@ -1670,7 +1662,7 @@ const TransactionForm = forwardRef(function TransactionForm({
 
         {items.map((it, idx) => (
           <ItemRow
-            key={idx} item={it} idx={idx} canRemove={!isTransfer && items.length > 1} qtyLabel={qtyLabel}
+            key={idx} item={it} idx={idx} canRemove={!isTransfer && items.length > 1} qtyLabel={qtyLabel} noQty={noQty}
             autoFocusAmount={focusAmountFirst && idx === 0}
             settlementMembers={showMemberSplit ? settlementMembers : null}
             isTransfer={isTransfer} sources={sources}
@@ -1733,7 +1725,7 @@ const TransactionForm = forwardRef(function TransactionForm({
               <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9" /></svg>
             </button>
           )}
-          {!isTransfer && !isSettlement && <span />}
+          {!isTransfer && !isSettlement && !noQty && <span />}
           {isSettlement ? (
             <input
               type="text" inputMode="numeric" aria-label="합계 금액"

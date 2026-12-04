@@ -149,11 +149,12 @@ export default function TransactionEdit() {
         isPayment ? { ...tx, type: 'expense' }
         : isPooledExpense ? { ...tx, type: tx.type === 'income' ? 'income' : 'expense' }
         // 공금 이체: 입금은 출금 수단(멤버 원천)→공금 통장, 출금은 공금 통장→입금 수단(멤버 원천). 공금 통장 쪽은 폼이 내 공금 통장으로 고정
-        // 멤버 원천은 원천 ID(member_source_id, 0135)로 복원 — 본인 기록일 때만(다른 멤버 원천은 폼이 이름만 표시)
+        // 공금 이체: 입금 = 지출 폼, 출금 = 수입 폼(0138). 원천은 멤버 원천 ID(member_source_id) —
+        // 다른 멤버의 기록이면 폼이 분류·원천을 숨김
         : isPooledTransfer ? {
-          ...tx, type: 'transfer', source_name: '', to_source_name: '',
-          member_source_name: tx.direction === 'out' ? tx.to_source_name : tx.from_source_name,
-          source_id: tx.direction === 'out' ? null : tx.member_source_id, to_source_id: tx.direction === 'out' ? tx.member_source_id : null,
+          ...tx, type: tx.direction === 'out' ? 'income' : 'expense',
+          source_id: tx.member_source_id, source_name: (tx.direction === 'out' ? tx.to_source_name : tx.from_source_name) || '',
+          to_source_id: null, to_source_name: '',
         }
         : tx
       ))
@@ -256,17 +257,20 @@ export default function TransactionEdit() {
     db.listSources().then(({ flat }) => setMyPoolName(flat.find((x) => x.id === myPoolSourceId)?.name || '')).catch(() => {});
   }, [myPoolSourceId]);
   // 이체 방향: 입금(멤버 → 공금 통장) / 출금(공금 통장 → 멤버)
-  const [poolDir, setPoolDir] = useState('in');
-  useEffect(() => { if (initial?.direction) setPoolDir(initial.direction === 'out' ? 'out' : 'in'); }, [initial?.direction]);
+  const [poolDirPick, setPoolDir] = useState(null);
+  const poolDir = poolDirPick || (initial?.direction === 'out' ? 'out' : 'in');
   // 공금 그룹 거래 내역: 수입/지출(기본 지출, 0136)
-  const [pooledType, setPooledType] = useState('expense');
-  useEffect(() => { if (isPooledExpense && initial?.type) setPooledType(initial.type === 'income' ? 'income' : 'expense'); }, [isPooledExpense, initial?.type]);
+  // (탭을 누르기 전에는 기록 값 — 폼이 기록을 받는 첫 렌더부터 맞는 유형이 되도록)
+  const [pooledTypePick, setPooledType] = useState(null);
+  const pooledType = pooledTypePick || (initial?.type === 'income' ? 'income' : 'expense');
   const savePooledTransfer = async (payload) => {
     // 멤버 원천은 원천 ID 로(다른 멤버 대신 입력이면 null → 서버가 그 멤버의 송금 수단/기존 원천으로)
-    const mid = Number(poolDir === 'out' ? payload.to_source_id : payload.source_id);
+    const mid = Number(payload.source_id);
     const p = {
       date: payload.date, amount: payload.amount, content: payload.content, memo: payload.memo, direction: poolDir,
       member_source_id: Number.isFinite(mid) && mid > 0 ? mid : null,
+      // 분류·항목(본인 기록만 서버가 반영 — 총무 대신 입력은 미러가 "공금"/"정산")
+      category_name: payload.category_name || '', category_emoji: payload.category_emoji || '', items: payload.items || null,
     };
     let transferId = id;
     if (editing) { await db.updatePooledFundTransfer(id, p); await db.touchGroupRecord('pooled_transfer', id); }
@@ -522,7 +526,7 @@ export default function TransactionEdit() {
             initial={initial} groupId={(isPayment || isPooledExpense || isPooledTransfer) ? null : groupId} onSaved={cartId ? onCartSaved : convertFrom ? onConvertSaved : done} onClose={() => back(-1)}
             // 장바구니 → 가계부 작성: 구매 예정일이 미정이면 날짜를 비워 두고 직접 고르게(금액은 비우면 0원)
             blankDate={!!cartId && !!location.state?.blankDate}
-            fixedType={isPooledExpense ? pooledType : (isPayment || isGroupExpense) ? 'expense' : isPooledTransfer ? 'transfer' : undefined}
+            fixedType={isPooledExpense ? pooledType : isPooledTransfer ? (poolDir === 'out' ? 'income' : 'expense') : (isPayment || isGroupExpense) ? 'expense' : undefined}
             allowPoolSources={isPooledExpense || isPooledTransfer}
             initialPendingRecurrence={pendingRecurrence}
             defaultCategoryName={isPayment ? (isSettlement(group?.category) ? '정산' : '구독') : undefined}
