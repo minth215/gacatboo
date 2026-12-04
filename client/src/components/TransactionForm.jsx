@@ -769,7 +769,7 @@ const TransactionForm = forwardRef(function TransactionForm({
   const catOptions = useMemo(() => categories.filter((c) => c.type === type), [categories, type]);
   const selCategory = categories.find((c) => String(c.id) === String(categoryId));
   // 공금 이체(출금=수입)는 분류가 정산이어도 정산 대상은 서버가 자동으로(마지막 입금) — 일반 내용/금액 표
-  const isSettlement = type === 'income' && selCategory?.name === '정산' && !poolTransfer;
+  const isSettlement = type === 'income' && selCategory?.name === '정산';
   // "결제 대금" 분류: 분류 다음에 "카드"(신용카드 세부 항목) 필드. 원천은 카드 그룹 제외, 카드의 연결 계좌·청구 기간 금액 자동 채움
   const isBillCat = type === 'expense' && (selCategory?.name === '결제 대금' || (categoryId === SNAP && initial?.category_name === '결제 대금'));
   const [billCardId, setBillCardId] = useState(initial?.card_bill_source_id ? String(initial.card_bill_source_id) : '');
@@ -801,6 +801,22 @@ const TransactionForm = forwardRef(function TransactionForm({
   );
   // 정산 대상을 고르면 그 지출 금액을 기본값으로 채워 주되(바로 수정 가능), 선택을 지우면 건드리지 않음.
   // 행마다 각자의 정산 대상을 고를 수 있어(여러 건을 한 번에 입력), idx 로 해당 항목만 갱신한다.
+  // 공금 출금 + 분류 정산: 정산 대상 기본값 = 내가 공금 통장에 마지막으로 입금한 지출(한 번만, 변경 가능)
+  const poolLastInId = poolTransfer?.lastInTxId ? String(poolTransfer.lastInTxId) : '';
+  useEffect(() => {
+    if (!poolTransfer || !isSettlement || poolAutoTargetRef.current || !poolLastInId || readOnly) return;
+    if (items.length !== 1 || items[0].targetId) { poolAutoTargetRef.current = true; return; }
+    const x = recentExpenses.find((e) => String(e.id) === poolLastInId);
+    if (!x) return; // 목록 도착 대기
+    poolAutoTargetRef.current = true;
+    updateItem(0, { targetId: poolLastInId, ...(items[0].amount === '' || Number(items[0].amount) === 0 ? { amount: String(x.amount) } : {}) });
+  }, [isSettlement, poolLastInId, recentExpenses]);
+  // 마지막 입금이 최근 지출 목록 기간 밖이면 함께 불러옴
+  useEffect(() => {
+    if (!poolLastInId || recentExpenses.some((e) => String(e.id) === poolLastInId)) return;
+    db.listRecentExpenses(user.id, { includeId: [poolLastInId, initial?.settlement_target_id, ...(Array.isArray(initial?.items) ? initial.items.map((it) => it?.targetId) : [])].filter((v) => v != null) })
+      .then(setRecentExpenses).catch(() => {});
+  }, [poolLastInId]);
   const onItemTargetChange = (idx, value) => {
     const x = recentExpenses.find((e) => String(e.id) === value);
     updateItem(idx, { targetId: value, ...(x ? { amount: String(x.amount) } : {}) });
@@ -911,12 +927,41 @@ const TransactionForm = forwardRef(function TransactionForm({
     ? (type === 'income' ? depositableTree(sources, sourceId) : transferSources(sources, ['credit'], sourceId))
       .map((t) => ({ ...t, children: (t.children || []).filter((c) => String(c.id) !== poolSrcId || String(c.id) === String(sourceId)) }))
     : null;
-  // 새 기록: 원천 기본값 = 그룹에 지정한 내 송금 수단(없으면 주 정산 수단)
+  // 원천 기본값: 입금·출금 모두 그룹에 지정한 내 송금 수단(없으면 주 정산 수단)
+  const poolSendId = () => {
+    const id = defaultTransferFromId === 'settle' ? sourcesFlat.find((x) => x.parent_id != null && x.is_primary_settle)?.id : defaultTransferFromId;
+    return id && sourcesFlat.some((x) => String(x.id) === String(id)) ? String(id) : '';
+  };
   useEffect(() => {
     if (!poolTransfer || editing || sourceId || !sourcesFlat.length) return;
-    const fromId = defaultTransferFromId === 'settle' ? sourcesFlat.find((x) => x.parent_id != null && x.is_primary_settle)?.id : defaultTransferFromId;
-    if (fromId && sourcesFlat.some((x) => String(x.id) === String(fromId))) setSourceId(String(fromId));
+    const id = poolSendId();
+    if (id) setSourceId(id);
   }, [sourcesFlat, defaultTransferFromId]);
+  // 입금/출금 탭: 지출/수입 폼 전환 + 원천은 송금 수단 그대로, 출금은 분류 기본값 "정산"
+  const poolAutoCatRef = useRef(false);
+  const poolAutoTargetRef = useRef(false);
+  const poolSwitch = (dir) => {
+    if (dir === poolDir) return;
+    const keepSource = sourceId;
+    switchType(dir === 'out' ? 'income' : 'expense');
+    setSourceId(keepSource || poolSendId());
+    poolAutoCatRef.current = false;
+    poolAutoTargetRef.current = false;
+    poolTransfer.onDirection(dir);
+  };
+  // 저장된 분류(이름만 있음)를 내 분류로 맞춤 — "정산"이면 정산 대상 표가 보이도록
+  useEffect(() => {
+    if (!poolTransfer || categoryId !== SNAP || !categories.length) return;
+    const c = categories.find((x) => x.type === type && x.name === initial?.category_name);
+    if (c) setCategoryId(String(c.id));
+  }, [categories, categoryId, type]);
+  // 출금(수입): 분류가 비어 있으면 "정산"(한 번만 — 사용자가 바꾸거나 지우면 그대로)
+  useEffect(() => {
+    if (!poolTransfer || poolOther || readOnly || type !== 'income' || categoryId || poolAutoCatRef.current || !categories.length) return;
+    poolAutoCatRef.current = true;
+    const c = categories.find((x) => x.type === 'income' && x.name === '정산');
+    if (c) setCategoryId(String(c.id));
+  }, [categories, categoryId, type, poolOther]);
 
   // 수정 화면: 이체에 연결된 수수료 기록이 이미 있으면 그대로 복원(비동기로 나중에 도착해도 반영)
   useEffect(() => {
@@ -1399,8 +1444,8 @@ const TransactionForm = forwardRef(function TransactionForm({
       )}
       {poolTransfer && !readOnly && (
         <div className="type-pill">
-          <button type="button" className={`expense ${poolDir !== 'out' ? 'active' : ''}`} onClick={() => { switchType('expense'); poolTransfer.onDirection('in'); }}>입금</button>
-          <button type="button" className={`income ${poolDir === 'out' ? 'active' : ''}`} onClick={() => { switchType('income'); poolTransfer.onDirection('out'); }}>출금</button>
+          <button type="button" className={`expense ${poolDir !== 'out' ? 'active' : ''}`} onClick={() => poolSwitch('in')}>입금</button>
+          <button type="button" className={`income ${poolDir === 'out' ? 'active' : ''}`} onClick={() => poolSwitch('out')}>출금</button>
         </div>
       )}
       {!fixedType && (
@@ -1732,10 +1777,10 @@ const TransactionForm = forwardRef(function TransactionForm({
               value={totalOverride === '' ? '' : fmtNum(total)} placeholder={fmtNum(rowsTotal)}
               onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); setTotalOverride(v === '' ? '' : String(Number(v))); }}
               onBlur={() => { if (totalOverride === '' || Number(totalOverride) === rowsTotal) setTotalOverride(null); }}
-              style={{ width: '100%', minWidth: 0, border: 'none', background: 'transparent', fontFamily: 'inherit', fontSize: 15.5, fontWeight: 800, color: '#2CDDB9', outline: 'none', textAlign: 'right', padding: 0 }}
+              style={{ width: '100%', minWidth: 0, border: 'none', background: 'transparent', fontFamily: 'inherit', fontSize: 15.5, fontWeight: 800, color: poolTransfer ? '#FF4358' : '#2CDDB9', outline: 'none', textAlign: 'right', padding: 0 }}
             />
           ) : (
-            <span style={{ fontSize: 15.5, fontWeight: 800, color: isTransfer ? 'var(--k-tx-4b4752)' : (type === 'expense' ? '#FF4358' : '#2CDDB9'), textAlign: 'right' }}>{personalPrimary ? `${fmtP(total)} ${primaryCode}` : fmtNum(total)}</span>
+            <span style={{ fontSize: 15.5, fontWeight: 800, color: isTransfer ? 'var(--k-tx-4b4752)' : ((type === 'expense') !== !!poolTransfer ? '#FF4358' : '#2CDDB9'), textAlign: 'right' }}>{personalPrimary ? `${fmtP(total)} ${primaryCode}` : fmtNum(total)}</span>
           )}
         </div>
         )}

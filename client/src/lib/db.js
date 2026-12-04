@@ -1634,21 +1634,23 @@ export const db = {
   },
   // direction: 'in'(공금 통장에 입금 — 개인 가계부 지출) / 'out'(공금 통장에서 출금 — 개인 가계부 수입·정산, 0134)
   // member_source_id: 멤버 개인 원천 ID(입금은 보낸 원천, 출금은 받은 원천). null 이면 그 멤버의 송금 수단(0135)
-  async createPooledFundTransfer({ group_id, member_id, date, amount, member_source_id, direction, content, memo, category_name, category_emoji, items }) {
+  async createPooledFundTransfer({ group_id, member_id, date, amount, member_source_id, direction, content, memo, category_name, category_emoji, items, settlement_target_id }) {
     const { data, error } = await supabase.rpc('create_pooled_fund_transfer', {
       p_group_id: group_id, p_member_id: member_id, p_date: date, p_amount: amount,
       p_content: content || '', p_memo: memo || '',
       p_direction: direction === 'out' ? 'out' : 'in', p_member_source_id: member_source_id ?? null,
       p_category_name: category_name || '', p_category_emoji: category_emoji || '', p_items: items || null,
+      p_settlement_target_id: settlement_target_id ?? null,
     });
     if (error) throw new Error(error.message);
     return data;
   },
-  async updatePooledFundTransfer(id, { date, amount, member_source_id, direction, content, memo, category_name, category_emoji, items }) {
+  async updatePooledFundTransfer(id, { date, amount, member_source_id, direction, content, memo, category_name, category_emoji, items, settlement_target_id }) {
     const { error } = await supabase.rpc('update_pooled_fund_transfer', {
       p_id: id, p_date: date, p_amount: amount, p_content: content || '', p_memo: memo || '',
       p_direction: direction === 'out' ? 'out' : 'in', p_member_source_id: member_source_id ?? null,
       p_category_name: category_name || '', p_category_emoji: category_emoji || '', p_items: items || null,
+      p_settlement_target_id: settlement_target_id ?? null,
     });
     if (error) throw new Error(error.message);
   },

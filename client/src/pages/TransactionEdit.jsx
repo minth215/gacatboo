@@ -258,6 +258,16 @@ export default function TransactionEdit() {
   }, [myPoolSourceId]);
   // 이체 방향: 입금(멤버 → 공금 통장) / 출금(공금 통장 → 멤버)
   const [poolDirPick, setPoolDir] = useState(null);
+  // 출금 정산 대상 기본값: 내가 공금 통장에 마지막으로 입금한 기록의 개인 가계부 지출(member_tx_id)
+  const [lastInTxId, setLastInTxId] = useState(null);
+  useEffect(() => {
+    if (!isPooledTransfer || !groupId || !myGroupMember?.id) return;
+    db.listPooledFundTransfers(groupId).then((rows) => {
+      const last = rows.filter((r) => r.member_id === myGroupMember.id && r.direction !== 'out' && r.member_tx_id && String(r.id) !== String(id))
+        .sort((a, b) => (a.date === b.date ? b.id - a.id : (a.date < b.date ? 1 : -1)))[0];
+      setLastInTxId(last?.member_tx_id || null);
+    }).catch(() => {});
+  }, [isPooledTransfer, groupId, myGroupMember?.id]);
   const poolDir = poolDirPick || (initial?.direction === 'out' ? 'out' : 'in');
   // 공금 그룹 거래 내역: 수입/지출(기본 지출, 0136)
   // (탭을 누르기 전에는 기록 값 — 폼이 기록을 받는 첫 렌더부터 맞는 유형이 되도록)
@@ -271,6 +281,7 @@ export default function TransactionEdit() {
       member_source_id: Number.isFinite(mid) && mid > 0 ? mid : null,
       // 분류·항목(본인 기록만 서버가 반영 — 총무 대신 입력은 미러가 "공금"/"정산")
       category_name: payload.category_name || '', category_emoji: payload.category_emoji || '', items: payload.items || null,
+      settlement_target_id: payload.settlement_target_id ?? null,
     };
     let transferId = id;
     if (editing) { await db.updatePooledFundTransfer(id, p); await db.touchGroupRecord('pooled_transfer', id); }
@@ -533,7 +544,7 @@ export default function TransactionEdit() {
             // 구독 그룹 결제 내용 기본값 = 그룹명
             defaultContentTemplate={convertFrom ? undefined : (isPayment && !isSettlement(group?.category)) ? (group?.name || undefined) : isPooledTransfer ? `${group?.name || ''} ${poolDir === 'out' ? '출금' : '입금'}` : undefined}
             poolTransfer={isPooledTransfer ? {
-              direction: poolDir, onDirection: setPoolDir, sourceId: myPoolSourceId, myMemberId: myGroupMember?.id,
+              direction: poolDir, onDirection: setPoolDir, sourceId: myPoolSourceId, myMemberId: myGroupMember?.id, lastInTxId,
             } : undefined}
             typeTabs={isPooledExpense ? { value: pooledType, onChange: setPooledType } : undefined}
             // 공금 그룹 이체: 출금 원천 기본값 = 그룹에 지정한 내 출금 수단(총무는 "내 정보", 멤버는 수락 시 지정)
