@@ -2,9 +2,9 @@ import { useState, useEffect, useCallback } from 'react';
 import FxAmount from '../components/FxAmount.jsx';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../lib/db.js';
-import { dotDate, fmtNum, monthPillLabel } from '../lib/format.js';
+import { fmtNum, monthPillLabel } from '../lib/format.js';
 import MembersPanel from '../components/MembersPanel.jsx';
-import { formatDate, DayCardRow } from '../components/TransactionList.jsx';
+import { formatDate, DayCardRow, tileBg } from '../components/TransactionList.jsx';
 import { groupByMonthThenDate } from './SubscriptionGroup.jsx';
 
 // 이체 내역 타일: 입금/출금 고정 이모지·배경
@@ -24,7 +24,16 @@ export default function PooledFundGroup({ gid, group, members, isOwner, leaderNa
   const [expenses, setExpenses] = useState([]);
   const [expenseMembers, setExpenseMembers] = useState([]);
   const [transfers, setTransfers] = useState([]);
-  const [openId, setOpenId] = useState(null); // 이체 내역: 한 번에 하나의 카드만 밀려 있도록
+  const [openId, setOpenId] = useState(null); // 이체/거래 내역: 한 번에 하나의 카드만 밀려 있도록
+  // 거래 내역 타일·원천: 보는 사람 본인의 분류 설정(이모지·색)과 본인이 정한 공금 통장 이름
+  const [cats, setCats] = useState([]);
+  const [myPoolName, setMyPoolName] = useState('');
+  const myPoolId = members.find((m) => m.user_id === userId)?.deposit_source_id ?? null;
+  useEffect(() => { db.listCategories().then(setCats).catch(() => {}); }, []);
+  useEffect(() => {
+    if (!myPoolId) return;
+    db.listSources().then(({ flat }) => setMyPoolName(flat.find((x) => x.id === myPoolId)?.name || '')).catch(() => {});
+  }, [myPoolId]);
 
   const loadExpenses = useCallback(() => {
     db.listPooledFundExpenses(gid).then((rows) => {
@@ -110,20 +119,46 @@ export default function PooledFundGroup({ gid, group, members, isOwner, leaderNa
 
       {tab === 'expenses' && (
         <>
-          <div className="tx-daygroup" style={{ marginTop: 14 }}>
-            {expenses.length === 0 ? <div className="empty empty-center-notabs">거래 내역이 없습니다.</div> : expenses.map((e, i) => (
-              <div
-                key={e.id} className="tx-row" onClick={() => nav(`/tx/${e.id}?group=${gid}&kind=pooled-expense`)}
-                style={{ cursor: 'pointer', borderTop: i > 0 ? '1px solid var(--k-divider)' : 'none', background: 'var(--k-bg-fff)', borderRadius: i === 0 ? '20px 20px 0 0' : (i === expenses.length - 1 ? '0 0 20px 20px' : 0), boxShadow: '0 4px 16px rgb(var(--k-sh) / calc(.05 * var(--k-sha)))' }}
-              >
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div className="tx-row-title"><span className="ttext">{e.content || (isIncome(e) ? '공금 수입' : '공금 사용')}</span></div>
-                  <div className="tx-row-sub">{isIncome(e) ? '수입' : '지출'} · {dotDate(e.date)}</div>
-                </div>
-                <FxAmount row={e} sign={isIncome(e) ? '+' : '-'} color={isIncome(e) ? 'var(--income)' : 'var(--expense)'} />
-              </div>
-            ))}
-          </div>
+          {expenses.length === 0 ? <div className="empty empty-center-notabs">거래 내역이 없습니다.</div> : groupByMonthThenDate(expenses).map(([mo, dateGroups]) => (
+            <div key={mo}>
+              <div className="month-pill-wrap" style={{ margin: '16px 0 8px' }}><span className="month-pill">{monthPillLabel(mo)}</span></div>
+              {dateGroups.map(([date, items]) => {
+                const net = items.reduce((sum, e) => sum + (isIncome(e) ? 1 : -1) * Number(e.amount), 0);
+                return (
+                  <div key={date}>
+                    <div style={{ margin: '18px 0 9px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 16px 0 8px' }}>
+                      <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--k-tx-191722)' }}>{formatDate(date)}</span>
+                      <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--k-tx-8b8798)' }}>{net < 0 ? '-' : '+'}{fmtNum(Math.abs(net))}</span>
+                    </div>
+                    <div className="tx-daygroup">
+                      {items.map((e, i) => {
+                        const inc = isIncome(e);
+                        const catName = e.category_name || '';
+                        const ownCat = cats.find((c) => c.type === (inc ? 'income' : 'expense') && c.name === catName);
+                        const emoji = ownCat?.emoji || e.category_emoji || '';
+                        return (
+                          <DayCardRow
+                            key={e.id} index={i} count={items.length}
+                            isOpen={openId === `e${e.id}`} onOpenChange={(open) => setOpenId(open ? `e${e.id}` : null)}
+                            clickable onTap={() => nav(`/tx/${e.id}?group=${gid}&kind=pooled-expense`)}
+                            onDelete={() => removeExpense(e)}
+                          >
+                            <span className="tx-tile" style={{ background: ownCat?.color || (emoji ? tileBg(catName) : 'var(--k-bg-f2f1f5)') }}>{emoji || (inc ? '💰' : '💸')}</span>
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <div className="tx-row-title"><span className="ttext">{e.content || catName || (inc ? '공금 수입' : '공금 사용')}</span></div>
+                              {/* 분류 · 원천(공금 통장 — 내가 정한 이름) */}
+                              <div className="tx-row-sub">{[catName || (inc ? '수입' : '지출'), myPoolName].filter(Boolean).join(' · ')}</div>
+                            </div>
+                            <FxAmount row={e} sign={inc ? '+' : '-'} color={inc ? 'var(--income)' : 'var(--expense)'} />
+                          </DayCardRow>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
           <button className="fab" onClick={() => nav(`/new?group=${gid}&kind=pooled-expense`)} aria-label="추가">
             <svg width="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
           </button>
