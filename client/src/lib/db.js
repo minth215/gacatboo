@@ -1629,17 +1629,20 @@ export const db = {
   async getPooledFundTransfer(id) {
     return unwrap(await supabase.from('pooled_fund_transfers').select('*, member:group_members(nickname)').eq('id', id).single());
   },
-  async createPooledFundTransfer({ group_id, member_id, date, amount, from_source_name, content, memo }) {
+  // direction: 'in'(공금 통장에 입금 — 개인 가계부 지출) / 'out'(공금 통장에서 출금 — 개인 가계부 수입·정산, 0134)
+  async createPooledFundTransfer({ group_id, member_id, date, amount, from_source_name, to_source_name, direction, content, memo }) {
     const { data, error } = await supabase.rpc('create_pooled_fund_transfer', {
       p_group_id: group_id, p_member_id: member_id, p_date: date, p_amount: amount,
       p_from_source_name: from_source_name || '', p_content: content || '', p_memo: memo || '',
+      p_direction: direction === 'out' ? 'out' : 'in', p_to_source_name: to_source_name || '',
     });
     if (error) throw new Error(error.message);
     return data;
   },
-  async updatePooledFundTransfer(id, { date, amount, from_source_name, content, memo }) {
+  async updatePooledFundTransfer(id, { date, amount, from_source_name, to_source_name, direction, content, memo }) {
     const { error } = await supabase.rpc('update_pooled_fund_transfer', {
       p_id: id, p_date: date, p_amount: amount, p_from_source_name: from_source_name || '', p_content: content || '', p_memo: memo || '',
+      p_direction: direction === 'out' ? 'out' : 'in', p_to_source_name: to_source_name || '',
     });
     if (error) throw new Error(error.message);
   },

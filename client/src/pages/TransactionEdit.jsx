@@ -147,7 +147,8 @@ export default function TransactionEdit() {
     fetch
       .then((tx) => setInitial(
         (isPayment || isPooledExpense) ? { ...tx, type: 'expense' }
-        : isPooledTransfer ? { ...tx, type: 'transfer', source_name: tx.from_source_name }
+        // 공금 이체: 입금은 출금 수단(멤버 원천)→공금 통장, 출금은 공금 통장→입금 수단(멤버 원천). 공금 통장 쪽은 폼이 내 공금 통장으로 고정
+        : isPooledTransfer ? { ...tx, type: 'transfer', source_name: tx.direction === 'out' ? '' : tx.from_source_name, to_source_name: tx.direction === 'out' ? tx.to_source_name : '' }
         : tx
       ))
       .catch((e) => setError(e.message))
@@ -240,8 +241,21 @@ export default function TransactionEdit() {
   // 공금 그룹 이체 내역 저장은 pooled_fund_transfers 테이블을 사용. 기본값은 입력하는 본인이지만
   // 총무는 다른 멤버로 바꿔서 대신 입력할 수 있음(TransactionForm 의 멤버 선택 참고).
   const myGroupMember = members.find((m) => m.user_id === user.id);
+  // 내 공금 통장(총무는 실제 통장, 멤버는 사본 — 0133) id·이름: 사용/이체 내역에서 공금 통장은 각자 정한 이름으로 보임
+  const myPoolSourceId = (isPooledExpense || isPooledTransfer) ? (myGroupMember?.deposit_source_id ?? null) : null;
+  const [myPoolName, setMyPoolName] = useState('');
+  useEffect(() => {
+    if (!myPoolSourceId) return;
+    db.listSources().then(({ flat }) => setMyPoolName(flat.find((x) => x.id === myPoolSourceId)?.name || '')).catch(() => {});
+  }, [myPoolSourceId]);
+  // 이체 방향: 입금(멤버 → 공금 통장) / 출금(공금 통장 → 멤버)
+  const [poolDir, setPoolDir] = useState('in');
+  useEffect(() => { if (initial?.direction) setPoolDir(initial.direction === 'out' ? 'out' : 'in'); }, [initial?.direction]);
   const savePooledTransfer = async (payload) => {
-    const p = { date: payload.date, amount: payload.amount, from_source_name: payload.source_name, content: payload.content, memo: payload.memo };
+    const p = {
+      date: payload.date, amount: payload.amount, content: payload.content, memo: payload.memo, direction: poolDir,
+      from_source_name: poolDir === 'in' ? payload.source_name : '', to_source_name: poolDir === 'out' ? payload.to_source_name : '',
+    };
     let transferId = id;
     if (editing) { await db.updatePooledFundTransfer(id, p); await db.touchGroupRecord('pooled_transfer', id); }
     else transferId = await db.createPooledFundTransfer({ group_id: groupId, member_id: Number(payload.transferMemberId), ...p });
@@ -499,12 +513,12 @@ export default function TransactionEdit() {
             initialPendingRecurrence={pendingRecurrence}
             defaultCategoryName={isPayment ? (isSettlement(group?.category) ? '정산' : '구독') : undefined}
             // 구독 그룹 결제 내용 기본값 = 그룹명
-            defaultContentTemplate={convertFrom ? undefined : (isPayment && !isSettlement(group?.category)) ? (group?.name || undefined) : isPooledTransfer ? `${group?.name || ''} 입금` : undefined}
-            defaultTransferToName={isPooledTransfer ? sub?.deposit_source_name : undefined}
+            defaultContentTemplate={convertFrom ? undefined : (isPayment && !isSettlement(group?.category)) ? (group?.name || undefined) : isPooledTransfer ? `${group?.name || ''} ${poolDir === 'out' ? '출금' : '입금'}` : undefined}
+            poolTransfer={isPooledTransfer ? { direction: poolDir, onDirection: setPoolDir, sourceId: myPoolSourceId } : undefined}
             // 공금 그룹 이체: 출금 원천 기본값 = 그룹에 지정한 내 출금 수단(총무는 "내 정보", 멤버는 수락 시 지정)
             // 지정한 출금 수단이 없으면 주 정산 수단('settle')
             defaultTransferFromId={isPooledTransfer ? (myGroupMember?.withdraw_source_id || 'settle') : undefined}
-            fixedSourceName={isPooledExpense ? sub?.deposit_source_name : undefined}
+            fixedSourceName={isPooledExpense ? (myPoolName || sub?.deposit_source_name) : undefined}
             transferMembers={transferMembers}
             defaultTransferMemberId={defaultTransferMemberId}
             backfillTarget={isPayment ? { target: 'subscription_payment', group_id: groupId } : undefined}

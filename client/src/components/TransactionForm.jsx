@@ -364,6 +364,9 @@ const TransactionForm = forwardRef(function TransactionForm({
   // defaultTransferFromId: 새 이체의 출금 원천 기본값(공금 그룹: 그룹에 지정한 내 출금 수단)
   defaultTransferFromId,
   fixedSourceName, transferMembers, defaultTransferMemberId,
+  // poolTransfer: 공금 그룹 이체 { direction: 'in'|'out', onDirection, sourceId(내 공금 통장) } —
+  // 상단 입금/출금 탭, 입금이면 입금 수단·출금이면 출금 수단을 공금 통장으로 고정(변경 불가)
+  poolTransfer,
   // payerMembers: 정산 그룹에 공동 총무가 있을 때 결제자 선택지([{ id, nickname, user_id }]), defaultPayerId: 기본 결제자(본인)
   payerMembers, defaultPayerId, autoReceiptBase64, autoReceiptMime, autoToast, onDelete,
   // readOnly: 조회 전용(일반 멤버가 그룹 결제 내역을 볼 때) — 입력 잠금, 원천·행 추가·저장/삭제·아이콘 숨김,
@@ -604,9 +607,12 @@ const TransactionForm = forwardRef(function TransactionForm({
     if ((fixedType || type) === 'transfer') return;
     setItems((prev) => ((prev.length === 1 && !itemNameTouchedRef.current) ? [{ ...prev[0], name: v }] : prev));
   };
+  const lastTemplateRef = useRef(null);
   useEffect(() => {
-    if (!editing && contentOverride == null && defaultContentTemplate) {
+    // 템플릿이 바뀌면(예: 공금 이체 입금↔출금) 직접 고치지 않은 내용만 새 템플릿으로
+    if (!editing && defaultContentTemplate && (contentOverride == null || contentOverride === lastTemplateRef.current)) {
       const v = renderTemplate(defaultContentTemplate, date);
+      lastTemplateRef.current = v;
       setContentOverride(v);
       fillFirstItemName(v);
     }
@@ -892,6 +898,21 @@ const TransactionForm = forwardRef(function TransactionForm({
       return Object.keys(patch).length ? [{ ...cur, ...patch }] : prev;
     });
   }, [isTransfer, sourcesFlat, initial, defaultTransferToName, defaultTransferFromId]);
+
+  // 공금 이체: 공금 통장 쪽 고정 + 멤버 원천은 방향에 맞는 칸으로 옮김
+  const poolSrcId = poolTransfer?.sourceId != null ? String(poolTransfer.sourceId) : '';
+  const poolDir = poolTransfer?.direction;
+  useEffect(() => {
+    if (!poolTransfer || !poolSrcId || !sourcesFlat.length) return;
+    setItems((prev) => {
+      if (prev.length !== 1) return prev;
+      const cur = prev[0];
+      const mine = [cur.fromSourceId, cur.toSourceId].find((v) => v && String(v) !== poolSrcId) || '';
+      const next = poolDir === 'out' ? { fromSourceId: poolSrcId, toSourceId: mine } : { fromSourceId: mine, toSourceId: poolSrcId };
+      return next.fromSourceId === cur.fromSourceId && next.toSourceId === cur.toSourceId ? prev : [{ ...cur, ...next }];
+    });
+  }, [poolDir, poolSrcId, sourcesFlat, initial]);
+  const poolLocked = (key) => !!poolTransfer && !!poolSrcId && ((key === 'to' && poolDir !== 'out') || (key === 'from' && poolDir === 'out'));
 
   // 수정 화면: 이체에 연결된 수수료 기록이 이미 있으면 그대로 복원(비동기로 나중에 도착해도 반영)
   useEffect(() => {
@@ -1363,6 +1384,12 @@ const TransactionForm = forwardRef(function TransactionForm({
       />
       {scanError && <p className="small muted" style={{ margin: '0 2px 12px', color: '#FF4358' }}>{scanError}</p>}
 
+      {poolTransfer && !readOnly && (
+        <div className="type-pill">
+          <button type="button" className={`transfer ${poolDir !== 'out' ? 'active' : ''}`} onClick={() => poolTransfer.onDirection('in')}>입금</button>
+          <button type="button" className={`transfer ${poolDir === 'out' ? 'active' : ''}`} onClick={() => poolTransfer.onDirection('out')}>출금</button>
+        </div>
+      )}
       {!fixedType && (
         <div className="type-pill">
           <button type="button" className={`income ${type === 'income' ? 'active' : ''}`} onClick={() => switchType('income')}>수입</button>
@@ -1594,10 +1621,16 @@ const TransactionForm = forwardRef(function TransactionForm({
             {[
               ['from', '출금 수단 선택', 'transfer-from-source-select', items[0]?.fromSourceId, transferSources(sources, ['credit'], items[0]?.fromSourceId), (v) => updateItem(0, { fromSourceId: v }), tfFrom, onTfFrom, fromCur, '-'],
               ['to', '입금 수단 선택', 'transfer-to-source-select', items[0]?.toSourceId, depositableTree(sources, items[0]?.toSourceId), (v) => updateItem(0, { toSourceId: v }), tfTo, onTfTo, toCur, '+'],
-            ].map(([key, ph, sid, val, tree, onSrc, amt, onAmt, cur, sign]) => (
+            ].map(([key, ph, sid, val, tree0, onSrc, amt, onAmt, cur, sign]) => {
+              // 공금 이체: 공금 통장 칸은 고정, 반대 칸에서는 공금 통장 제외
+              const locked = poolLocked(key);
+              const tree = poolTransfer && poolSrcId && !locked
+                ? tree0.map((t) => ({ ...t, children: (t.children || []).filter((c) => String(c.id) !== poolSrcId) }))
+                : tree0;
+              return (
               <div key={key} style={{ ...tfGrid, padding: '7px 0' }}>
-                <select id={sid} value={val || ''} onChange={(e) => onSrc(e.target.value)} disabled={readOnly}
-                  style={{ minWidth: 0, border: 'none', background: 'transparent', fontFamily: 'inherit', fontSize: 13.5, color: val ? 'var(--k-tx-191722)' : 'var(--k-tx-a29ead)', outline: 'none', appearance: 'none' }}>
+                <select id={sid} value={val || ''} onChange={(e) => onSrc(e.target.value)} disabled={readOnly || locked}
+                  style={{ minWidth: 0, border: 'none', background: 'transparent', fontFamily: 'inherit', fontSize: 13.5, color: val ? 'var(--k-tx-191722)' : 'var(--k-tx-a29ead)', outline: 'none', appearance: 'none', ...(locked ? { opacity: 1, WebkitTextFillColor: 'var(--k-tx-191722)' } : {}) }}>
                   <option value="">{ph}</option>
                   {tree.map((top) => (top.children?.length ? (
                     <optgroup key={top.id} label={top.name}>
@@ -1614,7 +1647,8 @@ const TransactionForm = forwardRef(function TransactionForm({
                   )}
                   {tfUnit(cur)}
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
 

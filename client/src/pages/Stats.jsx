@@ -472,6 +472,7 @@ export default function Stats() {
     });
     if (t.origin_type === 'payment') nav(`/tx/${t.origin_id}?group=${t.origin_group_id}&kind=payment`);
     else if (t.origin_type === 'deposit') nav(`/tx/${t.origin_id}?group=${t.origin_group_id}&kind=deposit`);
+    else if (t.origin_type === 'pooled_fund_transfer' && t.origin_id) nav(`/tx/${t.origin_id}?group=${t.origin_group_id}&kind=pooled-transfer`);
     else if (t.origin_type) nav(`/groups/${t.origin_group_id}?edit=${t.origin_type}:${t.origin_id}`);
     else nav(`/tx/${t.id}`);
   };

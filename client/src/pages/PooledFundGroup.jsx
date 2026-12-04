@@ -32,12 +32,14 @@ export default function PooledFundGroup({ gid, group, members, isOwner, leaderNa
   useEffect(() => { loadExpenses(); }, [loadExpenses]);
   useEffect(() => { loadTransfers(); }, [loadTransfers]);
 
-  const totalTransferred = transfers.reduce((s, t) => s + Number(t.amount), 0);
+  // 이체: 입금(+)·출금(-, 공금 통장에서 멤버에게 돌려준 돈)
+  const signed = (t) => (t.direction === 'out' ? -1 : 1) * Number(t.amount);
+  const totalTransferred = transfers.reduce((s, t) => s + signed(t), 0);
   const totalUsed = expenses.reduce((s, e) => s + Number(e.amount), 0);
   const remaining = totalTransferred - totalUsed;
 
   const memberStats = members.map((m) => {
-    const transferred = transfers.filter((t) => t.member_id === m.id).reduce((s, t) => s + Number(t.amount), 0);
+    const transferred = transfers.filter((t) => t.member_id === m.id).reduce((s, t) => s + signed(t), 0);
     const used = expenseMembers.filter((x) => x.member_id === m.id).reduce((s, x) => s + Number(x.amount), 0);
     return { ...m, transferred, used, remaining: transferred - used };
   });
@@ -121,10 +123,10 @@ export default function PooledFundGroup({ gid, group, members, isOwner, leaderNa
                 style={{ cursor: 'pointer', borderTop: i > 0 ? '1px solid var(--k-divider)' : 'none', background: 'var(--k-bg-fff)', borderRadius: i === 0 ? '20px 20px 0 0' : (i === transfers.length - 1 ? '0 0 20px 20px' : 0), boxShadow: '0 4px 16px rgb(var(--k-sh) / calc(.05 * var(--k-sha)))' }}
               >
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div className="tx-row-title"><span className="ttext">{t.content || `${t.member?.nickname || '멤버'} 이체`}</span></div>
-                  <div className="tx-row-sub">{t.member?.nickname} · {dotDate(t.date)}</div>
+                  <div className="tx-row-title"><span className="ttext">{t.content || `${t.member?.nickname || '멤버'} ${t.direction === 'out' ? '출금' : '입금'}`}</span></div>
+                  <div className="tx-row-sub">{t.member?.nickname} · {t.direction === 'out' ? '출금' : '입금'} · {dotDate(t.date)}</div>
                 </div>
-                <FxAmount row={t} color="#4b4752" />
+                <FxAmount row={t} sign={t.direction === 'out' ? '-' : '+'} color={t.direction === 'out' ? 'var(--expense)' : 'var(--income)'} />
               </div>
             ))}
           </div>
