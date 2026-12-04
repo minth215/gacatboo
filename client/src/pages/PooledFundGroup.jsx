@@ -70,6 +70,8 @@ export default function PooledFundGroup({ gid, group, members, isOwner, leaderNa
   });
 
   const myMemberId = members.find((m) => m.user_id === userId)?.id;
+  // 거래 내역은 총무·공동 총무만 입력·수정·삭제(0140)
+  const canWriteExp = isOwner || members.some((m) => m.user_id === userId && m.co_leader && m.role !== 'owner');
   const mineT = (t) => myMemberId != null && t.member_id === myMemberId;
   const removeExpense = async (e) => {
     if (!confirm('이 거래 내역을 삭제할까요?')) return;
@@ -106,6 +108,7 @@ export default function PooledFundGroup({ gid, group, members, isOwner, leaderNa
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                   <span style={{ fontSize: 13.25, fontWeight: 700, color: 'var(--k-tx-191722)' }}>{m.nickname}</span>
                   {m.role === 'owner' && <span style={{ fontSize: 9, fontWeight: 700, color: '#FF3B5C', background: 'linear-gradient(90deg,#FDE2E8,#FFE9D6)', borderRadius: 999, padding: '2px 7px' }}>{leaderName}</span>}
+                  {m.role !== 'owner' && m.co_leader && <span style={{ fontSize: 9, fontWeight: 700, color: '#FF3B5C', background: 'linear-gradient(90deg,#FDE2E8,#FFE9D6)', borderRadius: 999, padding: '2px 7px', whiteSpace: 'nowrap' }}>공동 {leaderName}</span>}
                   {m.role !== 'owner' && !m.is_account && <span style={{ fontSize: 9, fontWeight: 700, color: 'var(--k-tx-8b8798)', background: 'var(--k-bg-f4f2f0)', borderRadius: 999, padding: '2px 6px' }}>외부</span>}
                 </div>
                 <span style={{ fontSize: 13.25, fontWeight: 700, color: 'var(--k-tx-191722)' }}>{fmtNum(m.remaining)}</span>
@@ -143,7 +146,7 @@ export default function PooledFundGroup({ gid, group, members, isOwner, leaderNa
                             key={e.id} index={i} count={items.length}
                             isOpen={openId === `e${e.id}`} onOpenChange={(open) => setOpenId(open ? `e${e.id}` : null)}
                             clickable onTap={() => nav(`/tx/${e.id}?group=${gid}&kind=pooled-expense`)}
-                            onDelete={() => removeExpense(e)}
+                            onDelete={canWriteExp ? () => removeExpense(e) : undefined}
                           >
                             <span className="tx-tile" style={{ background: ownCat?.color || (emoji ? tileBg(catName) : 'var(--k-bg-f2f1f5)') }}>{emoji || (inc ? '💰' : '💸')}</span>
                             <div style={{ flex: 1, minWidth: 0 }}>
@@ -161,9 +164,11 @@ export default function PooledFundGroup({ gid, group, members, isOwner, leaderNa
               })}
             </div>
           ))}
+          {canWriteExp && (
           <button className="fab" onClick={() => nav(`/new?group=${gid}&kind=pooled-expense`)} aria-label="추가">
             <svg width="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
           </button>
+          )}
         </>
       )}
 

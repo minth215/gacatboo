@@ -62,7 +62,7 @@ export default function GroupMemberEdit() {
       const extChanged = form.ext !== (member.external_username || '');
       await db.updateMember(mid, gid, { ...form, contact: member.contact || '', ...(extChanged ? { external_username: form.ext } : {}) });
       // 공동 총무가 생기면 총무도 송금 수단이 필요 — 비어 있으면 그룹의 정산 수단과 같은 원천으로
-      if (form.co_leader && !member.co_leader) {
+      if (form.co_leader && !member.co_leader && group.category === '정산') {
         const ownerRow = allMembers.find((x) => x.role === 'owner');
         if (ownerRow && !ownerRow.withdraw_source_id) {
           const sub = await db.getGroupDepositSource(gid).catch(() => null);
@@ -72,8 +72,10 @@ export default function GroupMemberEdit() {
       // 회원 멤버를 공동 총무로 새로 지정하면 알림(정산 수단 설정 안내) — 그룹으로 들어가면 "내 정보"로 이동해 지정
       if (form.co_leader && !member.co_leader && member.user_id && !member.pending) {
         const vars = { group_name: group.name || '', group_id: gid };
-        db.notifyUser(member.user_id, 'co_leader_assigned', vars, `/groups/${gid}`).catch(() => {});
-        db.sendPushBestEffort(member.user_id, 'co_leader_assigned', vars, `/groups/${gid}`);
+        // 공금 그룹은 정산 수단 안내 없는 알림(0140)
+        const key = group.category === '공금' ? 'co_leader_assigned_pool' : 'co_leader_assigned';
+        db.notifyUser(member.user_id, key, vars, `/groups/${gid}`).catch(() => {});
+        db.sendPushBestEffort(member.user_id, key, vars, `/groups/${gid}`);
       }
       nav(-1);
     } catch (e) { alert(e.message); setBusy(false); }
@@ -149,8 +151,8 @@ export default function GroupMemberEdit() {
           <textarea value={form.memo} onChange={(e) => setForm({ ...form, memo: e.target.value })} placeholder="총무만 볼 수 있는 메모" rows={3} style={{ ...fieldStyle, lineHeight: 1.5, resize: 'none' }} />
         </label>
         {/* 공동 총무(총대): 본인 결제 내역 입력·수정, 본인 결제가 정산 대상인 입금 내역 입력·수정(외부 멤버도 결제자로 지정 가능) */}
-        {/* 공동 총무는 정산 그룹에만 */}
-        {member?.role !== 'owner' && group.category === '정산' && (
+        {/* 공동 총무는 정산·공금 그룹(공금: 거래 내역 입력·수정·삭제) */}
+        {member?.role !== 'owner' && (group.category === '정산' || group.category === '공금') && (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
             <span style={labelStyle}>공동 {leaderLabel(group.category)}로 설정</span>
             <button

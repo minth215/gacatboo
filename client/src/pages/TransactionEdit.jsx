@@ -319,7 +319,9 @@ export default function TransactionEdit() {
   const coLeaderOwn = amCoLeader && isGroupExpense && (!editing || (initial && Number(initial.payer_member_id) === myRow.id));
   // 공금 그룹 이체 내역: 총무·본인 외 멤버는 조회 전용
   const viewOnly = ((isPayment || isGroupExpense) && !!group && group.owner_id !== user.id && !coLeaderOwn)
-    || (isPooledTransfer && editing && !!initial && !!group && group.owner_id !== user.id && Number(initial.member_id) !== Number(myGroupMember?.id));
+    || (isPooledTransfer && editing && !!initial && !!group && group.owner_id !== user.id && Number(initial.member_id) !== Number(myGroupMember?.id))
+    // 공금 거래 내역: 총무·공동 총무 외에는 조회 전용(0140)
+    || (isPooledExpense && !!group && group.owner_id !== user.id && !amCoLeader);
   // 입금 내역(공동 총무가 있는 정산 그룹): 멤버 선택지·정산 대상
   const ownerRow = members.find((m) => m.role === 'owner');
   const hasCoLeaders = members.some((m) => m.co_leader && m.role !== 'owner');
@@ -359,7 +361,7 @@ export default function TransactionEdit() {
     const owner = g.owner_id === user.id;
     if (isSubscription(g.category)) return { path: `/new?group=${g.id}&kind=payment`, expenseOnly: true, allowed: owner };
     if (isSettlement(g.category)) return { path: `/new?group=${g.id}&kind=expense`, expenseOnly: true, allowed: owner };
-    if (isPooledFund(g.category)) return { path: `/new?group=${g.id}&kind=pooled-expense`, expenseOnly: true, allowed: true };
+    if (isPooledFund(g.category)) return { path: `/new?group=${g.id}&kind=pooled-expense`, expenseOnly: true, allowed: owner || !!g.my_co_leader };
     return { path: `/new?group=${g.id}`, expenseOnly: false, allowed: true };
   };
   const convertTo = (path) => {
