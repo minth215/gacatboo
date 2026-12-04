@@ -302,7 +302,9 @@ export default function TransactionEdit() {
   const myRow = members.find((m) => m.user_id === user.id);
   const amCoLeader = !!myRow?.co_leader && myRow.role !== 'owner';
   const coLeaderOwn = amCoLeader && isGroupExpense && (!editing || (initial && Number(initial.payer_member_id) === myRow.id));
-  const viewOnly = (isPayment || isGroupExpense) && !!group && group.owner_id !== user.id && !coLeaderOwn;
+  // 공금 그룹 이체 내역: 총무·본인 외 멤버는 조회 전용
+  const viewOnly = ((isPayment || isGroupExpense) && !!group && group.owner_id !== user.id && !coLeaderOwn)
+    || (isPooledTransfer && editing && !!initial && !!group && group.owner_id !== user.id && Number(initial.member_id) !== Number(myGroupMember?.id));
   // 입금 내역(공동 총무가 있는 정산 그룹): 멤버 선택지·정산 대상
   const ownerRow = members.find((m) => m.role === 'owner');
   const hasCoLeaders = members.some((m) => m.co_leader && m.role !== 'owner');

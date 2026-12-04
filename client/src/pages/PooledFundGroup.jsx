@@ -2,8 +2,13 @@ import { useState, useEffect, useCallback } from 'react';
 import FxAmount from '../components/FxAmount.jsx';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../lib/db.js';
-import { dotDate, fmtNum } from '../lib/format.js';
+import { dotDate, fmtNum, monthPillLabel } from '../lib/format.js';
 import MembersPanel from '../components/MembersPanel.jsx';
+import { formatDate, DayCardRow } from '../components/TransactionList.jsx';
+import { groupByMonthThenDate } from './SubscriptionGroup.jsx';
+
+// 이체 내역 타일: 입금/출금 고정 이모지·배경
+const TF_TILE = { in: { emoji: '📥', bg: '#E5FBF6' }, out: { emoji: '📤', bg: '#FDE8EE' } };
 
 // 공금 그룹 상세 페이지: 공금 관리 / 사용 내역 / 이체 내역 / 멤버
 export default function PooledFundGroup({ gid, group, members, isOwner, leaderName, header, reloadMembers, userId }) {
@@ -19,6 +24,7 @@ export default function PooledFundGroup({ gid, group, members, isOwner, leaderNa
   const [expenses, setExpenses] = useState([]);
   const [expenseMembers, setExpenseMembers] = useState([]);
   const [transfers, setTransfers] = useState([]);
+  const [openId, setOpenId] = useState(null); // 이체 내역: 한 번에 하나의 카드만 밀려 있도록
 
   const loadExpenses = useCallback(() => {
     db.listPooledFundExpenses(gid).then((rows) => {
@@ -126,23 +132,49 @@ export default function PooledFundGroup({ gid, group, members, isOwner, leaderNa
 
       {tab === 'transfers' && (
         <>
-          <div className="tx-daygroup" style={{ marginTop: 14 }}>
-            {transfers.length === 0 ? <div className="empty empty-center-notabs">이체 내역이 없습니다.</div> : transfers.map((t, i) => (
-              <div
-                key={t.id} className="tx-row" onClick={() => nav(`/tx/${t.id}?group=${gid}&kind=pooled-transfer`)}
-                style={{ cursor: 'pointer', borderTop: i > 0 ? '1px solid var(--k-divider)' : 'none', background: 'var(--k-bg-fff)', borderRadius: i === 0 ? '20px 20px 0 0' : (i === transfers.length - 1 ? '0 0 20px 20px' : 0), boxShadow: '0 4px 16px rgb(var(--k-sh) / calc(.05 * var(--k-sha)))' }}
-              >
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div className="tx-row-title"><span className="ttext">{t.content || `${t.member?.nickname || '멤버'} ${t.direction === 'out' ? '출금' : '입금'}`}</span></div>
-                  <div className="tx-row-sub">{t.member?.nickname} · {t.direction === 'out' ? '출금' : '입금'} · {dotDate(t.date)}</div>
-                </div>
-                {/* 내 기록만 부호·색(다른 멤버의 기록은 금액만) */}
-                {mineT(t)
-                  ? <FxAmount row={t} sign={t.direction === 'out' ? '-' : '+'} color={t.direction === 'out' ? 'var(--expense)' : 'var(--income)'} />
-                  : <FxAmount row={t} color="#4b4752" />}
-              </div>
-            ))}
-          </div>
+          {transfers.length === 0 ? <div className="empty empty-center-notabs">이체 내역이 없습니다.</div> : groupByMonthThenDate(transfers).map(([mo, dateGroups]) => (
+            <div key={mo}>
+              <div className="month-pill-wrap" style={{ margin: '16px 0 8px' }}><span className="month-pill">{monthPillLabel(mo)}</span></div>
+              {dateGroups.map(([date, items]) => {
+                const net = items.reduce((sum, t) => sum + signed(t), 0);
+                return (
+                  <div key={date}>
+                    <div style={{ margin: '18px 0 9px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 16px 0 8px' }}>
+                      <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--k-tx-191722)' }}>{formatDate(date)}</span>
+                      <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--k-tx-8b8798)' }}>{net < 0 ? '-' : '+'}{fmtNum(Math.abs(net))}</span>
+                    </div>
+                    <div className="tx-daygroup">
+                      {items.map((t, i) => {
+                        const out = t.direction === 'out';
+                        const tile = TF_TILE[out ? 'out' : 'in'];
+                        const label = out ? '출금' : '입금';
+                        // 입/출금 원천(멤버 개인 원천)은 본인 기록에서만
+                        const own = mineT(t);
+                        const srcName = own ? (out ? t.to_source_name : t.from_source_name) : '';
+                        return (
+                          <DayCardRow
+                            key={t.id} index={i} count={items.length}
+                            isOpen={openId === t.id} onOpenChange={(open) => setOpenId(open ? t.id : null)}
+                            clickable onTap={() => nav(`/tx/${t.id}?group=${gid}&kind=pooled-transfer`)}
+                            onDelete={(isOwner || own) ? () => removeTransfer(t) : undefined}
+                          >
+                            <span className="tx-tile" style={{ background: tile.bg }}>{tile.emoji}</span>
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <div className="tx-row-title">
+                                <span className="ttext">{t.content || label} - {t.member?.nickname || '멤버'}</span>
+                              </div>
+                              <div className="tx-row-sub">{[label, srcName].filter(Boolean).join(' · ')}</div>
+                            </div>
+                            <FxAmount row={t} sign={out ? '-' : '+'} color={out ? 'var(--expense)' : 'var(--income)'} />
+                          </DayCardRow>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
           <button className="fab" onClick={() => nav(`/new?group=${gid}&kind=pooled-transfer`)} aria-label="추가">
             <svg width="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
           </button>
