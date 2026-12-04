@@ -213,7 +213,7 @@ function transferSources(tree, excludeTypes, selectedId) {
 
 function ItemRow({
   item, idx, canRemove, qtyLabel, settlementMembers, isTransfer, sources, itemNameSuggestions, onName, onQty, onAmount, onCurrencyChange, onRemove, onToggleExpand, onToggleMember, onFromSource, onToSource,
-  isSettlement, recentExpenses, onTarget, usedTargetIds, allowNegative, autoFocusAmount, defaultCurrency, bookFx, noQty = false,
+  isSettlement, recentExpenses, onTarget, usedTargetIds, allowNegative, autoFocusAmount, defaultCurrency, bookFx, noQty = false, fixedName = null,
 }) {
   const [nameFocused, setNameFocused] = useState(false);
   // 참여 멤버 금액 입력: 누르면 지금 금액이 placeholder 가 되고 새로 입력(정산 현황 금액 수정과 같은 동작)
@@ -282,6 +282,9 @@ function ItemRow({
               );
             })()}
           </div>
+        ) : fixedName ? (
+          // 고정 문구(공금 이체: 총무가 다른 멤버의 출금을 대신 입력 — 정산 대상은 서버가 마지막 입금으로)
+          <span style={{ minWidth: 0, fontSize: 13.5, color: 'var(--k-tx-191722)' }}>{fixedName}</span>
         ) : (
           <div style={{ position: 'relative', minWidth: 0 }}>
             <input
@@ -769,7 +772,9 @@ const TransactionForm = forwardRef(function TransactionForm({
   const catOptions = useMemo(() => categories.filter((c) => c.type === type), [categories, type]);
   const selCategory = categories.find((c) => String(c.id) === String(categoryId));
   // 공금 이체(출금=수입)는 분류가 정산이어도 정산 대상은 서버가 자동으로(마지막 입금) — 일반 내용/금액 표
-  const isSettlement = type === 'income' && selCategory?.name === '정산';
+  // 공금 이체: 다른 멤버의 기록(총무가 대신 입력/조회)은 개인 원천·분류·정산 대상을 보이지도 입력하지도 않음
+  const poolOther = !!poolTransfer && !!transferMemberId && poolTransfer.myMemberId != null && String(transferMemberId) !== String(poolTransfer.myMemberId);
+  const isSettlement = type === 'income' && selCategory?.name === '정산' && !poolOther;
   // "결제 대금" 분류: 분류 다음에 "카드"(신용카드 세부 항목) 필드. 원천은 카드 그룹 제외, 카드의 연결 계좌·청구 기간 금액 자동 채움
   const isBillCat = type === 'expense' && (selCategory?.name === '결제 대금' || (categoryId === SNAP && initial?.category_name === '결제 대금'));
   const [billCardId, setBillCardId] = useState(initial?.card_bill_source_id ? String(initial.card_bill_source_id) : '');
@@ -923,8 +928,6 @@ const TransactionForm = forwardRef(function TransactionForm({
   const poolDir = poolTransfer?.direction;
   // 그룹 이체 내역에서 연 기록은 공금 통장 기준 색(입금 민트·출금 코랄), 개인 가계부에서 열면 개인 기준(지출 코랄·수입 민트)
   const poolGroupView = !!poolTransfer && !poolTransfer.personalView;
-  // 다른 멤버의 기록(총무가 대신 입력/조회): 개인 원천·분류는 보이지도 입력하지도 않음
-  const poolOther = !!poolTransfer && !!transferMemberId && poolTransfer.myMemberId != null && String(transferMemberId) !== String(poolTransfer.myMemberId);
   const poolSourceTree = poolTransfer
     ? (type === 'income' ? depositableTree(sources, sourceId) : transferSources(sources, ['credit'], sourceId))
       .map((t) => ({ ...t, children: (t.children || []).filter((c) => String(c.id) !== poolSrcId || String(c.id) === String(sourceId)) }))
@@ -1710,6 +1713,7 @@ const TransactionForm = forwardRef(function TransactionForm({
         {items.map((it, idx) => (
           <ItemRow
             key={idx} item={it} idx={idx} canRemove={!isTransfer && items.length > 1} qtyLabel={qtyLabel} noQty={noQty}
+            fixedName={poolOther && type === 'income' ? '출금' : null}
             autoFocusAmount={focusAmountFirst && idx === 0}
             settlementMembers={showMemberSplit ? settlementMembers : null}
             isTransfer={isTransfer} sources={sources}
@@ -1739,7 +1743,7 @@ const TransactionForm = forwardRef(function TransactionForm({
         ))}
         </>)}
 
-        {!isTransfer && !readOnly && <button type="button" onClick={addItem} className="rcpt-add-row">+ 행 추가</button>}
+        {!isTransfer && !readOnly && !(poolOther && type === 'income') && <button type="button" onClick={addItem} className="rcpt-add-row">+ 행 추가</button>}
 
         {isTransfer && !onSubmit && feeEnabled && (
           <SwipeRemove onRemove={() => { setFeeEnabled(false); setFeeName('수수료'); setFeeAmount(''); setFeeCur('KRW'); }}>
