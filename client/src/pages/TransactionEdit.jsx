@@ -545,6 +545,7 @@ export default function TransactionEdit() {
             defaultContentTemplate={convertFrom ? undefined : (isPayment && !isSettlement(group?.category)) ? (group?.name || undefined) : isPooledTransfer ? `${group?.name || ''} ${poolDir === 'out' ? '출금' : '입금'}` : undefined}
             poolTransfer={isPooledTransfer ? {
               direction: poolDir, onDirection: setPoolDir, sourceId: myPoolSourceId, myMemberId: myGroupMember?.id, lastInTxId,
+              personalView: new URLSearchParams(location.search).get('from') === 'ledger',
             } : undefined}
             typeTabs={isPooledExpense ? { value: pooledType, onChange: setPooledType } : undefined}
             // 공금 그룹 이체: 출금 원천 기본값 = 그룹에 지정한 내 출금 수단(총무는 "내 정보", 멤버는 수락 시 지정)

@@ -801,7 +801,7 @@ const TransactionForm = forwardRef(function TransactionForm({
   );
   // 정산 대상을 고르면 그 지출 금액을 기본값으로 채워 주되(바로 수정 가능), 선택을 지우면 건드리지 않음.
   // 행마다 각자의 정산 대상을 고를 수 있어(여러 건을 한 번에 입력), idx 로 해당 항목만 갱신한다.
-  // 공금 출금 + 분류 정산: 정산 대상 기본값 = 내가 공금 통장에 마지막으로 입금한 지출(한 번만, 변경 가능)
+  // 공금 출금 + 분류 정산: 정산 대상 기본값 = 내가 공금 통장에 마지막으로 입금한 지출(한 번만, 변경 가능). 금액 칸은 비워 둠
   const poolLastInId = poolTransfer?.lastInTxId ? String(poolTransfer.lastInTxId) : '';
   useEffect(() => {
     if (!poolTransfer || !isSettlement || poolAutoTargetRef.current || !poolLastInId || readOnly) return;
@@ -809,7 +809,7 @@ const TransactionForm = forwardRef(function TransactionForm({
     const x = recentExpenses.find((e) => String(e.id) === poolLastInId);
     if (!x) return; // 목록 도착 대기
     poolAutoTargetRef.current = true;
-    updateItem(0, { targetId: poolLastInId, ...(items[0].amount === '' || Number(items[0].amount) === 0 ? { amount: String(x.amount) } : {}) });
+    updateItem(0, { targetId: poolLastInId });
   }, [isSettlement, poolLastInId, recentExpenses]);
   // 마지막 입금이 최근 지출 목록 기간 밖이면 함께 불러옴
   useEffect(() => {
@@ -921,6 +921,8 @@ const TransactionForm = forwardRef(function TransactionForm({
   // 공금 이체(입금=지출 폼, 출금=수입 폼): 본인 기록만 분류·원천(카드 그룹·공금 통장 제외)
   const poolSrcId = poolTransfer?.sourceId != null ? String(poolTransfer.sourceId) : '';
   const poolDir = poolTransfer?.direction;
+  // 그룹 이체 내역에서 연 기록은 공금 통장 기준 색(입금 민트·출금 코랄), 개인 가계부에서 열면 개인 기준(지출 코랄·수입 민트)
+  const poolGroupView = !!poolTransfer && !poolTransfer.personalView;
   // 다른 멤버의 기록(총무가 대신 입력/조회): 개인 원천·분류는 보이지도 입력하지도 않음
   const poolOther = !!poolTransfer && !!transferMemberId && poolTransfer.myMemberId != null && String(transferMemberId) !== String(poolTransfer.myMemberId);
   const poolSourceTree = poolTransfer
@@ -1777,10 +1779,10 @@ const TransactionForm = forwardRef(function TransactionForm({
               value={totalOverride === '' ? '' : fmtNum(total)} placeholder={fmtNum(rowsTotal)}
               onChange={(e) => { const v = e.target.value.replace(/[^0-9]/g, ''); setTotalOverride(v === '' ? '' : String(Number(v))); }}
               onBlur={() => { if (totalOverride === '' || Number(totalOverride) === rowsTotal) setTotalOverride(null); }}
-              style={{ width: '100%', minWidth: 0, border: 'none', background: 'transparent', fontFamily: 'inherit', fontSize: 15.5, fontWeight: 800, color: poolTransfer ? '#FF4358' : '#2CDDB9', outline: 'none', textAlign: 'right', padding: 0 }}
+              style={{ width: '100%', minWidth: 0, border: 'none', background: 'transparent', fontFamily: 'inherit', fontSize: 15.5, fontWeight: 800, color: poolGroupView ? '#FF4358' : '#2CDDB9', outline: 'none', textAlign: 'right', padding: 0 }}
             />
           ) : (
-            <span style={{ fontSize: 15.5, fontWeight: 800, color: isTransfer ? 'var(--k-tx-4b4752)' : ((type === 'expense') !== !!poolTransfer ? '#FF4358' : '#2CDDB9'), textAlign: 'right' }}>{personalPrimary ? `${fmtP(total)} ${primaryCode}` : fmtNum(total)}</span>
+            <span style={{ fontSize: 15.5, fontWeight: 800, color: isTransfer ? 'var(--k-tx-4b4752)' : ((type === 'expense') !== poolGroupView ? '#FF4358' : '#2CDDB9'), textAlign: 'right' }}>{personalPrimary ? `${fmtP(total)} ${primaryCode}` : fmtNum(total)}</span>
           )}
         </div>
         )}
