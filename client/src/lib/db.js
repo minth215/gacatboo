@@ -1626,23 +1626,30 @@ export const db = {
       .select('*, member:group_members(nickname, self_nickname)').eq('group_id', groupId)
       .order('date', { ascending: false }).order('id', { ascending: false })));
   },
+  // 멤버별 송금 수단(총무: 전체, 멤버: 본인) — 총무가 대신 입력할 때 표시(0135)
+  async listMemberSendSources(groupId) {
+    const { data, error } = await supabase.rpc('group_member_send_sources', { p_group_id: groupId });
+    if (error) throw new Error(error.message);
+    return data || [];
+  },
   async getPooledFundTransfer(id) {
     return unwrap(await supabase.from('pooled_fund_transfers').select('*, member:group_members(nickname)').eq('id', id).single());
   },
   // direction: 'in'(공금 통장에 입금 — 개인 가계부 지출) / 'out'(공금 통장에서 출금 — 개인 가계부 수입·정산, 0134)
-  async createPooledFundTransfer({ group_id, member_id, date, amount, from_source_name, to_source_name, direction, content, memo }) {
+  // member_source_id: 멤버 개인 원천 ID(입금은 보낸 원천, 출금은 받은 원천). null 이면 그 멤버의 송금 수단(0135)
+  async createPooledFundTransfer({ group_id, member_id, date, amount, member_source_id, direction, content, memo }) {
     const { data, error } = await supabase.rpc('create_pooled_fund_transfer', {
       p_group_id: group_id, p_member_id: member_id, p_date: date, p_amount: amount,
-      p_from_source_name: from_source_name || '', p_content: content || '', p_memo: memo || '',
-      p_direction: direction === 'out' ? 'out' : 'in', p_to_source_name: to_source_name || '',
+      p_content: content || '', p_memo: memo || '',
+      p_direction: direction === 'out' ? 'out' : 'in', p_member_source_id: member_source_id ?? null,
     });
     if (error) throw new Error(error.message);
     return data;
   },
-  async updatePooledFundTransfer(id, { date, amount, from_source_name, to_source_name, direction, content, memo }) {
+  async updatePooledFundTransfer(id, { date, amount, member_source_id, direction, content, memo }) {
     const { error } = await supabase.rpc('update_pooled_fund_transfer', {
-      p_id: id, p_date: date, p_amount: amount, p_from_source_name: from_source_name || '', p_content: content || '', p_memo: memo || '',
-      p_direction: direction === 'out' ? 'out' : 'in', p_to_source_name: to_source_name || '',
+      p_id: id, p_date: date, p_amount: amount, p_content: content || '', p_memo: memo || '',
+      p_direction: direction === 'out' ? 'out' : 'in', p_member_source_id: member_source_id ?? null,
     });
     if (error) throw new Error(error.message);
   },

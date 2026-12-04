@@ -88,7 +88,9 @@ export default function Search() {
   };
   const [askInstallmentDelete, installmentDeleteEl] = useInstallmentDeleteChoice();
   const remove = async (t) => {
-    const msg = t.origin_type
+    const msg = t.origin_type === 'pooled_fund_transfer'
+      ? '이 항목을 삭제하면 그룹의 이체 내역도 함께 삭제됩니다. 계속할까요?'
+      : t.origin_type
       ? '이 항목을 삭제하면 그룹의 결제/입금 내역과 연결된 다른 가계부 항목도 함께 삭제됩니다. 계속할까요?'
       : '이 항목을 삭제할까요?';
     // 할부 기록은 "할부 기록 전체 삭제 / 단건 삭제" 선택
@@ -100,6 +102,7 @@ export default function Search() {
     try {
       if (t.origin_type === 'payment') await db.deletePayment(t.origin_id);
       else if (t.origin_type === 'deposit') await db.deleteDeposit(t.origin_id);
+      else if (t.origin_type === 'pooled_fund_transfer' && t.origin_id) await db.deletePooledFundTransfer(t.origin_id);
       else if (choice === 'all') await db.deleteInstallmentGroup(t);
       else if (choice === 'after') await db.deleteInstallmentAfter(t);
       else await db.deleteTransaction(t.id);
