@@ -495,6 +495,7 @@ export default function TransactionEdit() {
             // 장바구니 → 가계부 작성: 구매 예정일이 미정이면 날짜를 비워 두고 직접 고르게(금액은 비우면 0원)
             blankDate={!!cartId && !!location.state?.blankDate}
             fixedType={(isPayment || isPooledExpense || isGroupExpense) ? 'expense' : isPooledTransfer ? 'transfer' : undefined}
+            allowPoolSources={isPooledExpense || isPooledTransfer}
             initialPendingRecurrence={pendingRecurrence}
             defaultCategoryName={isPayment ? (isSettlement(group?.category) ? '정산' : '구독') : undefined}
             // 구독 그룹 결제 내용 기본값 = 그룹명

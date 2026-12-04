@@ -358,7 +358,7 @@ function ItemRow({
 // initialLinkedFee 는 이체 기록에 연결된 수수료 지출 기록(수정 화면에서 비동기로 나중에 도착해도
 // 반영됨, undefined=아직 조회 전·null=없음).
 const TransactionForm = forwardRef(function TransactionForm({
-  initial, groupId, onSaved, onClose, fixedType, defaultCategoryName, defaultAmount, defaultContentTemplate,
+  initial, groupId, onSaved, onClose, fixedType, allowPoolSources = false, defaultCategoryName, defaultAmount, defaultContentTemplate,
   onSubmit, topNotice, showPeriods, onScanBusyChange, initialPendingRecurrence,
   settlementMembers: settlementMembersAll, initialSettlementSplit, qtyLabel = '수량', groupBadge, initialLinkedFee, defaultTransferToName,
   // defaultTransferFromId: 새 이체의 출금 원천 기본값(공금 그룹: 그룹에 지정한 내 출금 수단)
@@ -567,7 +567,17 @@ const TransactionForm = forwardRef(function TransactionForm({
         if (c) setCategoryId(String(c.id));
       }
     }).catch(() => {}).finally(() => setCategoriesLoaded(true));
-    db.listSources().then(({ tree, flat }) => { setSources(tree); setSourcesFlat(flat); }).catch(() => {});
+    db.listSources().then(({ tree, flat }) => {
+      // 다른 공금 그룹의 공금 통장 사본(멤버)은 개인 가계부 원천 선택에서 제외(이미 기록된 원천은 유지)
+      if (!allowPoolSources) {
+        const keep = new Set([initial?.source_id, initial?.to_source_id].filter(Boolean).map(String));
+        const hidden = (c) => c.pool_origin_id && !keep.has(String(c.id));
+        // 공금 통장만 있던 원천 그룹은 그룹째 숨김
+        tree = tree.filter((t) => !(t.children?.length && t.children.every(hidden)))
+          .map((t) => ({ ...t, children: (t.children || []).filter((c) => !hidden(c)) }));
+      }
+      setSources(tree); setSourcesFlat(flat);
+    }).catch(() => {});
     db.listRecentExpenses(user.id, { includeId: [initial?.settlement_target_id, ...(Array.isArray(initial?.items) ? initial.items.map((it) => it?.targetId) : [])].filter((v) => v != null) }).then(setRecentExpenses).catch(() => {});
     db.listItemNameSuggestions(user.id).then(setItemNameSuggestions).catch(() => {});
     db.listContentSuggestions(user.id).then(setContentSuggestions).catch(() => {});

@@ -300,7 +300,7 @@ export default function GroupCreate() {
               <span style={{ fontSize: 11, color: 'var(--k-tx-a29ead)', marginTop: -3 }}>
                 {category === '공금' ? '초대되는 멤버의 원천에 자동으로 추가됩니다' : '정산 시 입금받을 원천을 선택해 주세요'}
               </span>
-              <SourcePick tree={sources.tree} value={depositSourceId} onChange={(v) => { setDepositTouched(true); setDepositSourceId(v); }} placeholder={category === '공금' ? '공금 통장 선택' : '정산 수단 선택'} onEdit={goEditSources} />
+              <SourcePick tree={sources.tree} value={depositSourceId} onChange={(v) => { setDepositTouched(true); setDepositSourceId(v); }} placeholder={category === '공금' ? '공금 통장 선택' : '정산 수단 선택'} excludeOnnuri={category === '공금'} onEdit={goEditSources} />
             </label>
             {category === '공금' && (
               <label style={{ display: 'flex', flexDirection: 'column', gap: 7, marginTop: 18 }}>

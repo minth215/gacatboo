@@ -13,6 +13,7 @@ import { fetchKrwRate, fxRateUnit } from '../lib/currency.js';
 const isCardGroup = (t) => t === 'credit' || t === 'check';
 const GROUP_TYPES = [['general', '일반'], ['credit', '신용카드'], ['check', '체크카드'], ['onnuri', '디지털 온누리']];
 const TYPE_LABEL = Object.fromEntries(GROUP_TYPES);
+const POOL_BADGE = { fontSize: 10, fontWeight: 700, color: 'var(--k-tx-8b8798)', background: 'var(--k-bg-f4f2f0)', borderRadius: 999, padding: '2px 7px', pointerEvents: 'none' };
 const BUSINESS_DAY_LABELS = { none: '없음', before: '전 영업일', after: '후 영업일' };
 // 청구 기간 기본값(대금 납부일 기준, 수정 가능): 14일 → 전월 1일~전월 말일,
 // 14일 이후 → 전월 (d-13)일~당월 (d-14)일, 14일 이전 → 전전월 (d+17)일~전월 (d+16)일. 일자 31 = 말일.
@@ -140,6 +141,9 @@ export default function SourceEdit({ admin = false }) {
 
   const title = isGroup ? (isNew ? '원천 그룹 추가' : '원천 그룹 수정') : (isNew ? '원천 추가' : '원천 수정');
   const cardItem = !isGroup && isCardGroup(parentType);
+  // 공금 통장(0133): poolSrc = 총무의 공금 통장·멤버 사본 모두, poolCopy = 멤버에게 생긴 사본(금액·입력 자동화 없음)
+  const poolSrc = !admin && !isGroup && !!src?.pool_group_id;
+  const poolCopy = poolSrc && !!src?.pool_origin_id;
   const creditItem = !isGroup && parentType === 'credit';
   // 신용카드/체크카드 그룹의 원천은 "입금 허용"을 켜야 주입금수단으로 지정할 수 있음
   const depositDisabled = isCardGroup(isGroup ? form.groupType : parentType) && (isGroup || admin || !form.allowDeposit);
@@ -191,6 +195,13 @@ export default function SourceEdit({ admin = false }) {
       }
       // 원천 그룹 변경(원천)
       if (!isNew && !isGroup && Number(form.parentId) !== src.parent_id) await api.move(sid, Number(form.parentId));
+      // 공금 통장 사본: 멤버가 바꾼 이름·원천 그룹은 이후 총무 변경에도 유지
+      if (poolCopy) {
+        const flags = {};
+        if (name !== src.name) flags.pool_custom_name = true;
+        if (Number(form.parentId) !== src.parent_id) flags.pool_custom_parent = true;
+        if (Object.keys(flags).length) await db.updateSourceDetails(sid, flags);
+      }
       if (!isGroup) {
         if (form.payment !== !!src?.is_primary_payment) await api.setPrimary(sid, 'payment', form.payment);
         if (deposit !== !!src?.is_primary_deposit) await api.setPrimary(sid, 'deposit', deposit);
@@ -336,14 +347,21 @@ export default function SourceEdit({ admin = false }) {
           <label style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
             <span style={labelStyle}>원천 그룹 <span style={{ color: '#FF3B5C' }}>*</span></span>
             <select value={form.parentId} onChange={(e) => set({ parentId: e.target.value })} style={selectStyle}>
-              {tree.map((t) => <option key={t.id} value={t.id}>{t.name}{isCardGroup(t.group_type) ? ` (${typeLabel(t.group_type)})` : ''}</option>)}
+              {tree.filter((t) => !poolCopy || t.group_type == null || t.group_type === 'general' || t.id === Number(form.parentId)).map((t) => <option key={t.id} value={t.id}>{t.name}{isCardGroup(t.group_type) ? ` (${typeLabel(t.group_type)})` : ''}</option>)}
             </select>
           </label>
         )}
 
         <label style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
           <span style={labelStyle}>{isGroup ? '원천 그룹 이름' : '원천 이름'} <span style={{ color: '#FF3B5C' }}>*</span></span>
+          {poolSrc ? (
+            <div style={{ position: 'relative' }}>
+              <input type="text" value={form.name} onChange={(e) => set({ name: e.target.value })} placeholder="예: 우리은행" style={{ ...fieldStyle, width: '100%', boxSizing: 'border-box', paddingRight: 58 }} />
+              <span style={{ ...POOL_BADGE, position: 'absolute', right: 14, top: '50%', transform: 'translateY(-50%)' }}>공금</span>
+            </div>
+          ) : (
           <input type="text" value={form.name} onChange={(e) => set({ name: e.target.value })} autoFocus={isNew} placeholder={isGroup ? '예: 은행' : '예: 우리은행'} style={fieldStyle} />
+          )}
         </label>
 
         {/* 체크카드 원천: 원천 이름 아래 입출금 설정 */}
@@ -370,7 +388,7 @@ export default function SourceEdit({ admin = false }) {
         )}
 
         {/* 일반 그룹 원천: 금액 */}
-        {!admin && !isGroup && !cardItem && (
+        {!admin && !isGroup && !cardItem && !poolCopy && (
           <label style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
             <span style={{ ...labelStyle, display: 'inline-flex', alignItems: 'center' }}>금액<HelpTip text={HELP_BALANCE} label="금액 설명" /></span>
             <div style={{ ...fieldStyle, display: 'flex', alignItems: 'center', gap: 8, padding: '0 16px' }}>
@@ -392,7 +410,7 @@ export default function SourceEdit({ admin = false }) {
         )}
 
         {/* 보조 화폐 원천: 환율(시점 + 환전 시점 환율) */}
-        {!admin && !isGroup && !cardItem && form.balanceCurrency !== 'KRW' && form.balanceCurrency !== getPrimary().code && (() => {
+        {!admin && !isGroup && !cardItem && !poolCopy && form.balanceCurrency !== 'KRW' && form.balanceCurrency !== getPrimary().code && (() => {
           const unit = fxRateUnit(form.balanceCurrency);
           const unitLabel = `${getPrimary().code === 'KRW' ? '원' : 'KRW'} / ${unit === 1 ? '' : `${unit} `}${form.balanceCurrency}`;
           return (
@@ -520,7 +538,7 @@ export default function SourceEdit({ admin = false }) {
         {creditItem && inOutBox}
 
         {/* 주결제/주입금수단 — 일반·디지털 온누리 그룹 원천(카드 원천은 아래 "입출금 설정" 영역의 "입력 자동화") */}
-        {!isGroup && !cardItem && (
+        {!isGroup && !cardItem && !poolCopy && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
           <span style={{ ...labelStyle, display: 'inline-flex', alignItems: 'center' }}>입력 자동화<HelpTip text={HELP_AUTO} label="입력 자동화 설명" /></span>
           {primaryPills}

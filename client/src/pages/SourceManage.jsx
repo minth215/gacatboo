@@ -44,10 +44,12 @@ export default function SourceManage({ admin = false }) {
   const openAddItem = (top) => nav(`${base}/${top.id}/new`);
   const openEditor = (src) => nav(`${base}/${src.id}/edit`);
   const delCat = async (s) => {
+    if ((s.children || []).some((c) => c.pool_origin_id)) return alert('공금 통장이 포함된 원천 그룹이에요. 공금 통장은 총무만 삭제할 수 있습니다.');
     if (!confirm(`'${s.name}'${s.children?.length ? ' 및 하위 항목' : ''}을(를) 삭제할까요?`)) return;
     await wrap(api.remove(s.id)); setOpenId(null); load();
   };
   const delItem = async (it) => {
+    if (it.pool_origin_id) return alert('공금 통장은 총무만 삭제할 수 있습니다.');
     if (!confirm(`'${it.name}'을(를) 삭제할까요?`)) return;
     await wrap(api.remove(it.id)); setOpenId(null); load();
   };
@@ -173,12 +175,13 @@ function DragHandle({ label, active, onStart, inline = false }) {
   );
 }
 
-// 배지: 주결제(코랄핑크), 주입금(민트), 디지털 온누리 연결 카드(주황 "온누리"), 집계 제외(회색)
+// 배지: 공금 통장(회색 "공금"), 주결제(코랄핑크), 주입금(민트), 디지털 온누리 연결 카드(주황 "온누리"), 집계 제외(회색)
 const PrimaryBadges = ({ src }) => (
   <>
     {src.is_primary_payment && <span style={{ fontSize: 9, fontWeight: 700, color: '#FF3B5C', background: '#FDE8EE', borderRadius: 999, padding: '2px 6px' }}>결제</span>}
     {src.is_primary_deposit && <span style={{ fontSize: 9, fontWeight: 700, color: '#1FB597', background: '#E5FBF6', borderRadius: 999, padding: '2px 6px' }}>입금</span>}
     {src.is_primary_settle && <span style={{ fontSize: 9, fontWeight: 700, color: '#7B61FF', background: '#EEEBFE', borderRadius: 999, padding: '2px 6px' }}>정산</span>}
+    {src.pool_group_id && <span style={{ fontSize: 9, fontWeight: 700, color: 'var(--k-tx-8b8798)', background: 'var(--k-bg-f4f2f0)', borderRadius: 999, padding: '2px 6px' }}>공금</span>}
     {src.onnuri_linked && <span style={{ fontSize: 9, fontWeight: 700, color: '#FF8A00', background: '#FFF1DC', borderRadius: 999, padding: '2px 6px' }}>온누리</span>}
     {/* "집계 포함" OFF 원천 */}
     {src.include_in_totals === false && <span style={{ fontSize: 9, fontWeight: 700, color: 'var(--k-tx-8b8798)', background: 'var(--k-bg-f4f2f0)', borderRadius: 999, padding: '2px 6px' }}>집계 제외</span>}
