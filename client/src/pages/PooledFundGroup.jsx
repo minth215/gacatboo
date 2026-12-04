@@ -35,17 +35,26 @@ export default function PooledFundGroup({ gid, group, members, isOwner, leaderNa
   // 이체: 입금(+)·출금(-, 공금 통장에서 멤버에게 돌려준 돈)
   const signed = (t) => (t.direction === 'out' ? -1 : 1) * Number(t.amount);
   const totalTransferred = transfers.reduce((s, t) => s + signed(t), 0);
-  const totalUsed = expenses.reduce((s, e) => s + Number(e.amount), 0);
-  const remaining = totalTransferred - totalUsed;
+  // 거래 내역: 지출(공금 사용)·수입(이체 외 공금 수익, 0136)
+  const isIncome = (e) => e.type === 'income';
+  const incomeIds = new Set(expenses.filter(isIncome).map((e) => e.id));
+  const totalIncome = expenses.filter(isIncome).reduce((s, e) => s + Number(e.amount), 0);
+  const totalUsed = expenses.filter((e) => !isIncome(e)).reduce((s, e) => s + Number(e.amount), 0);
+  const totalFund = totalTransferred + totalIncome;
+  const remaining = totalFund - totalUsed;
 
   const memberStats = members.map((m) => {
     const transferred = transfers.filter((t) => t.member_id === m.id).reduce((s, t) => s + signed(t), 0);
-    const used = expenseMembers.filter((x) => x.member_id === m.id).reduce((s, x) => s + Number(x.amount), 0);
-    return { ...m, transferred, used, remaining: transferred - used };
+    const mine = expenseMembers.filter((x) => x.member_id === m.id);
+    const used = mine.filter((x) => !incomeIds.has(x.expense_id)).reduce((s, x) => s + Number(x.amount), 0);
+    const income = mine.filter((x) => incomeIds.has(x.expense_id)).reduce((s, x) => s + Number(x.amount), 0);
+    return { ...m, transferred, used, income, remaining: transferred + income - used };
   });
 
+  const myMemberId = members.find((m) => m.user_id === userId)?.id;
+  const mineT = (t) => myMemberId != null && t.member_id === myMemberId;
   const removeExpense = async (e) => {
-    if (!confirm('이 사용 내역을 삭제할까요?')) return;
+    if (!confirm('이 거래 내역을 삭제할까요?')) return;
     try { await db.deletePooledFundExpense(e.id); loadExpenses(); } catch (err) { alert(err.message); }
   };
   const removeTransfer = async (t) => {
@@ -59,7 +68,7 @@ export default function PooledFundGroup({ gid, group, members, isOwner, leaderNa
 
       <div className="underline-tabs">
         <button className={tab === 'manage' ? 'active' : ''} onClick={() => setTab('manage')}>공금 관리</button>
-        <button className={tab === 'expenses' ? 'active' : ''} onClick={() => setTab('expenses')}>사용 내역</button>
+        <button className={tab === 'expenses' ? 'active' : ''} onClick={() => setTab('expenses')}>거래 내역</button>
         <button className={tab === 'transfers' ? 'active' : ''} onClick={() => setTab('transfers')}>이체 내역</button>
         <button className={tab === 'members' ? 'active' : ''} onClick={() => setTab('members')}>멤버</button>
       </div>
@@ -67,7 +76,7 @@ export default function PooledFundGroup({ gid, group, members, isOwner, leaderNa
       {tab === 'manage' && (
         <div style={{ paddingTop: 14 }}>
           <div className="summary-card">
-            <div className="col"><div className="lbl">총 금액</div><div className="val income">{fmtNum(totalTransferred)}</div></div>
+            <div className="col"><div className="lbl">총 금액</div><div className="val income">{fmtNum(totalFund)}</div></div>
             <div className="divider" />
             <div className="col"><div className="lbl">사용 금액</div><div className="val expense">{fmtNum(totalUsed)}</div></div>
             <div className="divider" />
@@ -85,6 +94,7 @@ export default function PooledFundGroup({ gid, group, members, isOwner, leaderNa
               </div>
               <div style={{ marginTop: 6, fontSize: 10.75, color: 'var(--k-tx-a29ead)' }}>
                 <span style={{ color: m.used > m.transferred ? '#FF6F91' : 'var(--k-tx-a29ead)' }}>{fmtNum(m.transferred)} 원 이체</span>
+                {m.income > 0 && <>{' · '}{fmtNum(m.income)} 원 수입</>}
                 {' · '}{fmtNum(m.used)} 원 사용
               </div>
             </div>
@@ -95,16 +105,16 @@ export default function PooledFundGroup({ gid, group, members, isOwner, leaderNa
       {tab === 'expenses' && (
         <>
           <div className="tx-daygroup" style={{ marginTop: 14 }}>
-            {expenses.length === 0 ? <div className="empty empty-center-notabs">사용 내역이 없습니다.</div> : expenses.map((e, i) => (
+            {expenses.length === 0 ? <div className="empty empty-center-notabs">거래 내역이 없습니다.</div> : expenses.map((e, i) => (
               <div
                 key={e.id} className="tx-row" onClick={() => nav(`/tx/${e.id}?group=${gid}&kind=pooled-expense`)}
                 style={{ cursor: 'pointer', borderTop: i > 0 ? '1px solid var(--k-divider)' : 'none', background: 'var(--k-bg-fff)', borderRadius: i === 0 ? '20px 20px 0 0' : (i === expenses.length - 1 ? '0 0 20px 20px' : 0), boxShadow: '0 4px 16px rgb(var(--k-sh) / calc(.05 * var(--k-sha)))' }}
               >
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div className="tx-row-title"><span className="ttext">{e.content || '공금 사용'}</span></div>
-                  <div className="tx-row-sub">{dotDate(e.date)}</div>
+                  <div className="tx-row-title"><span className="ttext">{e.content || (isIncome(e) ? '공금 수입' : '공금 사용')}</span></div>
+                  <div className="tx-row-sub">{isIncome(e) ? '수입' : '지출'} · {dotDate(e.date)}</div>
                 </div>
-                <FxAmount row={e} sign="-" color="var(--expense)" />
+                <FxAmount row={e} sign={isIncome(e) ? '+' : '-'} color={isIncome(e) ? 'var(--income)' : 'var(--expense)'} />
               </div>
             ))}
           </div>
@@ -126,7 +136,10 @@ export default function PooledFundGroup({ gid, group, members, isOwner, leaderNa
                   <div className="tx-row-title"><span className="ttext">{t.content || `${t.member?.nickname || '멤버'} ${t.direction === 'out' ? '출금' : '입금'}`}</span></div>
                   <div className="tx-row-sub">{t.member?.nickname} · {t.direction === 'out' ? '출금' : '입금'} · {dotDate(t.date)}</div>
                 </div>
-                <FxAmount row={t} sign={t.direction === 'out' ? '-' : '+'} color={t.direction === 'out' ? 'var(--expense)' : 'var(--income)'} />
+                {/* 내 기록만 부호·색(다른 멤버의 기록은 금액만) */}
+                {mineT(t)
+                  ? <FxAmount row={t} sign={t.direction === 'out' ? '-' : '+'} color={t.direction === 'out' ? 'var(--expense)' : 'var(--income)'} />
+                  : <FxAmount row={t} color="#4b4752" />}
               </div>
             ))}
           </div>

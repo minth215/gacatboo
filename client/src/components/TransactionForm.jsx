@@ -367,6 +367,8 @@ const TransactionForm = forwardRef(function TransactionForm({
   // poolTransfer: 공금 그룹 이체 { direction: 'in'|'out', onDirection, sourceId(내 공금 통장) } —
   // 상단 입금/출금 탭, 입금이면 입금 수단·출금이면 출금 수단을 공금 통장으로 고정(변경 불가)
   poolTransfer,
+  // typeTabs: { value, onChange } — fixedType 대신 수입/지출 탭(공금 그룹 거래 내역). 참여 멤버 분담은 수입에도 표시
+  typeTabs,
   // payerMembers: 정산 그룹에 공동 총무가 있을 때 결제자 선택지([{ id, nickname, user_id }]), defaultPayerId: 기본 결제자(본인)
   payerMembers, defaultPayerId, autoReceiptBase64, autoReceiptMime, autoToast, onDelete,
   // readOnly: 조회 전용(일반 멤버가 그룹 결제 내역을 볼 때) — 입력 잠금, 원천·행 추가·저장/삭제·아이콘 숨김,
@@ -939,7 +941,7 @@ const TransactionForm = forwardRef(function TransactionForm({
   const settlementMembers = settlementMembersAll
     ? settlementMembersAll.filter((m) => savedSplitIds.has(m.id) || !date || ((!m.start_date || m.start_date <= date) && (!m.end_date || m.end_date >= date)))
     : settlementMembersAll;
-  const showMemberSplit = !!settlementMembers?.length && type === 'expense';
+  const showMemberSplit = !!settlementMembers?.length && (type === 'expense' || (!!typeTabs && type === 'income'));
   const primaryCode = getPrimary().code;
   const [travelCurrency] = useState(() => { const t = loadPrefs(user?.id).travelCurrency; return t && t !== primaryCode ? t : null; });
   // 개인 기록 + 주 화폐가 원화가 아니면 합계를 주 화폐로 환산해 표시
@@ -1388,6 +1390,12 @@ const TransactionForm = forwardRef(function TransactionForm({
       />
       {scanError && <p className="small muted" style={{ margin: '0 2px 12px', color: '#FF4358' }}>{scanError}</p>}
 
+      {typeTabs && !readOnly && (
+        <div className="type-pill">
+          <button type="button" className={`income ${type === 'income' ? 'active' : ''}`} onClick={() => { switchType('income'); typeTabs.onChange('income'); }}>수입</button>
+          <button type="button" className={`expense ${type === 'expense' ? 'active' : ''}`} onClick={() => { switchType('expense'); typeTabs.onChange('expense'); }}>지출</button>
+        </div>
+      )}
       {poolTransfer && !readOnly && (
         <div className="type-pill">
           <button type="button" className={`transfer ${poolDir !== 'out' ? 'active' : ''}`} onClick={() => poolTransfer.onDirection('in')}>입금</button>
@@ -1631,14 +1639,10 @@ const TransactionForm = forwardRef(function TransactionForm({
               const tree = poolTransfer && poolSrcId && !locked
                 ? tree0.map((t) => ({ ...t, children: (t.children || []).filter((c) => String(c.id) !== poolSrcId) }))
                 : tree0;
-              const otherCell = poolOther && !locked;
+              // 다른 멤버의 기록: 그 멤버의 개인 원천 칸은 숨기고(보이지도 입력하지도 않음), 부호 없이 금액만
+              if (poolOther && !locked) return null;
               return (
               <div key={key} style={{ ...tfGrid, padding: '7px 0' }}>
-                {otherCell ? (
-                  <span id={sid} style={{ minWidth: 0, fontSize: 13.5, color: 'var(--k-tx-191722)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {poolTransfer.memberSourceName(transferMemberId) || '멤버의 송금 수단'}
-                  </span>
-                ) : (
                 <select id={sid} value={val || ''} onChange={(e) => onSrc(e.target.value)} disabled={readOnly || locked}
                   style={{ minWidth: 0, border: 'none', background: 'transparent', fontFamily: 'inherit', fontSize: 13.5, color: val ? 'var(--k-tx-191722)' : 'var(--k-tx-a29ead)', outline: 'none', appearance: 'none', ...(locked ? { opacity: 1, WebkitTextFillColor: 'var(--k-tx-191722)' } : {}) }}>
                   <option value="">{ph}</option>
@@ -1648,8 +1652,7 @@ const TransactionForm = forwardRef(function TransactionForm({
                     </optgroup>
                   ) : null))}
                 </select>
-                )}
-                <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--k-tx-191722)', textAlign: 'center' }}>{sign}</span>
+                <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--k-tx-191722)', textAlign: 'center' }}>{poolOther ? '' : sign}</span>
                   {/* 금액: 전용 키패드(화폐는 원천의 금액 화폐로 고정) */}
                   {readOnly ? (
                     <span style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--k-tx-191722)', textAlign: 'right' }}>{amt === '' ? '' : Number(amt).toLocaleString('ko-KR', { maximumFractionDigits: 2 })}</span>

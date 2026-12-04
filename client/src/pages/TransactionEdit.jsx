@@ -146,7 +146,8 @@ export default function TransactionEdit() {
       : db.getTransaction(id);
     fetch
       .then((tx) => setInitial(
-        (isPayment || isPooledExpense) ? { ...tx, type: 'expense' }
+        isPayment ? { ...tx, type: 'expense' }
+        : isPooledExpense ? { ...tx, type: tx.type === 'income' ? 'income' : 'expense' }
         // 공금 이체: 입금은 출금 수단(멤버 원천)→공금 통장, 출금은 공금 통장→입금 수단(멤버 원천). 공금 통장 쪽은 폼이 내 공금 통장으로 고정
         // 멤버 원천은 원천 ID(member_source_id, 0135)로 복원 — 본인 기록일 때만(다른 멤버 원천은 폼이 이름만 표시)
         : isPooledTransfer ? {
@@ -235,6 +236,7 @@ export default function TransactionEdit() {
       group_id: groupId, date: payload.date, amount: payload.amount,
       content: payload.content, memo: payload.memo, items: payload.items,
       splits: payload.aggregateSplit || [], source_name: payload.source_name,
+      type: pooledType, category_name: payload.category_name, category_emoji: payload.category_emoji,
     };
     let expenseId = id;
     if (editing) { await db.updatePooledFundExpense(id, p); await db.touchGroupRecord('pooled_expense', id); }
@@ -256,12 +258,9 @@ export default function TransactionEdit() {
   // 이체 방향: 입금(멤버 → 공금 통장) / 출금(공금 통장 → 멤버)
   const [poolDir, setPoolDir] = useState('in');
   useEffect(() => { if (initial?.direction) setPoolDir(initial.direction === 'out' ? 'out' : 'in'); }, [initial?.direction]);
-  // 총무가 다른 멤버 이름으로 대신 입력할 때 보여 줄 멤버별 송금 수단(0135)
-  const [sendSources, setSendSources] = useState({});
-  useEffect(() => {
-    if (!isPooledTransfer || !groupId) return;
-    db.listMemberSendSources(groupId).then((rows) => setSendSources(Object.fromEntries(rows.map((r) => [r.member_id, r])))).catch(() => {});
-  }, [isPooledTransfer, groupId]);
+  // 공금 그룹 거래 내역: 수입/지출(기본 지출, 0136)
+  const [pooledType, setPooledType] = useState('expense');
+  useEffect(() => { if (isPooledExpense && initial?.type) setPooledType(initial.type === 'income' ? 'income' : 'expense'); }, [isPooledExpense, initial?.type]);
   const savePooledTransfer = async (payload) => {
     // 멤버 원천은 원천 ID 로(다른 멤버 대신 입력이면 null → 서버가 그 멤버의 송금 수단/기존 원천으로)
     const mid = Number(poolDir === 'out' ? payload.to_source_id : payload.source_id);
@@ -521,7 +520,7 @@ export default function TransactionEdit() {
             initial={initial} groupId={(isPayment || isPooledExpense || isPooledTransfer) ? null : groupId} onSaved={cartId ? onCartSaved : convertFrom ? onConvertSaved : done} onClose={() => back(-1)}
             // 장바구니 → 가계부 작성: 구매 예정일이 미정이면 날짜를 비워 두고 직접 고르게(금액은 비우면 0원)
             blankDate={!!cartId && !!location.state?.blankDate}
-            fixedType={(isPayment || isPooledExpense || isGroupExpense) ? 'expense' : isPooledTransfer ? 'transfer' : undefined}
+            fixedType={isPooledExpense ? pooledType : (isPayment || isGroupExpense) ? 'expense' : isPooledTransfer ? 'transfer' : undefined}
             allowPoolSources={isPooledExpense || isPooledTransfer}
             initialPendingRecurrence={pendingRecurrence}
             defaultCategoryName={isPayment ? (isSettlement(group?.category) ? '정산' : '구독') : undefined}
@@ -529,8 +528,8 @@ export default function TransactionEdit() {
             defaultContentTemplate={convertFrom ? undefined : (isPayment && !isSettlement(group?.category)) ? (group?.name || undefined) : isPooledTransfer ? `${group?.name || ''} ${poolDir === 'out' ? '출금' : '입금'}` : undefined}
             poolTransfer={isPooledTransfer ? {
               direction: poolDir, onDirection: setPoolDir, sourceId: myPoolSourceId, myMemberId: myGroupMember?.id,
-              memberSourceName: (mid) => ((editing && initial && Number(initial.member_id) === Number(mid)) ? initial.member_source_name : sendSources[mid]?.source_name) || '',
             } : undefined}
+            typeTabs={isPooledExpense ? { value: pooledType, onChange: setPooledType } : undefined}
             // 공금 그룹 이체: 출금 원천 기본값 = 그룹에 지정한 내 출금 수단(총무는 "내 정보", 멤버는 수락 시 지정)
             // 지정한 출금 수단이 없으면 주 정산 수단('settle')
             defaultTransferFromId={isPooledTransfer ? (myGroupMember?.withdraw_source_id || 'settle') : undefined}

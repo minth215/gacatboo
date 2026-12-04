@@ -1541,18 +1541,21 @@ export const db = {
     if (!expenseIds?.length) return [];
     return unwrap(await supabase.from('pooled_fund_expense_members').select('*').in('expense_id', expenseIds));
   },
-  async createPooledFundExpense({ group_id, date, amount, content, memo, items, splits, source_name }) {
+  // type: 'expense'(공금 사용) / 'income'(공금 수입, 0136)
+  async createPooledFundExpense({ group_id, date, amount, content, memo, items, splits, source_name, type, category_name, category_emoji }) {
     const { data, error } = await supabase.rpc('create_pooled_fund_expense', {
       p_group_id: group_id, p_date: date, p_amount: amount, p_content: content || '', p_memo: memo || '',
       p_items: items || null, p_splits: splits || [], p_source_name: source_name || '',
+      p_type: type === 'income' ? 'income' : 'expense', p_category_name: category_name || '', p_category_emoji: category_emoji || '',
     });
     if (error) throw new Error(error.message);
     return data;
   },
-  async updatePooledFundExpense(id, { date, amount, content, memo, items, splits, source_name }) {
+  async updatePooledFundExpense(id, { date, amount, content, memo, items, splits, source_name, type, category_name, category_emoji }) {
     const { error } = await supabase.rpc('update_pooled_fund_expense', {
       p_id: id, p_date: date, p_amount: amount, p_content: content || '', p_memo: memo || '',
       p_items: items || null, p_splits: splits || [], p_source_name: source_name || '',
+      p_type: type === 'income' ? 'income' : 'expense', p_category_name: category_name || '', p_category_emoji: category_emoji || '',
     });
     if (error) throw new Error(error.message);
   },
@@ -1625,12 +1628,6 @@ export const db = {
     return this.viewerNicknames(groupId, unwrap(await supabase.from('pooled_fund_transfers')
       .select('*, member:group_members(nickname, self_nickname)').eq('group_id', groupId)
       .order('date', { ascending: false }).order('id', { ascending: false })));
-  },
-  // 멤버별 송금 수단(총무: 전체, 멤버: 본인) — 총무가 대신 입력할 때 표시(0135)
-  async listMemberSendSources(groupId) {
-    const { data, error } = await supabase.rpc('group_member_send_sources', { p_group_id: groupId });
-    if (error) throw new Error(error.message);
-    return data || [];
   },
   async getPooledFundTransfer(id) {
     return unwrap(await supabase.from('pooled_fund_transfers').select('*, member:group_members(nickname)').eq('id', id).single());
