@@ -1,6 +1,7 @@
 import { supabase } from './supabase.js';
 import { addMonthsClamped, newUuid } from './format.js';
 import { fetchKrwRate } from './currency.js';
+import { tileBg } from './tileBg.js';
 
 // supabase 쿼리 에러를 통일된 형태로 던짐
 function unwrap({ data, error }) {
@@ -178,22 +179,52 @@ function ruleCurrency(p) {
   };
 }
 
+// 분류 목록 → 대분류(children = 소분류) 트리(0145). 소분류는 대분류의 이모지·색을 물려받는다.
+// 대분류 색이 비어 있으면 대분류 이름 기준 기본 타일색(소분류 기록도 대분류와 같은 색으로 보이도록)
+export function categoryTree(rows) {
+  const list = rows || [];
+  return list.filter((c) => c.parent_id == null).map((t) => ({
+    ...t,
+    children: list.filter((c) => c.parent_id === t.id).map((c) => ({
+      ...c, emoji: t.emoji || '', color: t.color || tileBg(t.name), parent_name: t.name,
+    })),
+  }));
+}
+// 대분류 + 소분류를 한 줄로(이름·id 찾기용)
+export const flatCategories = (tops) => (tops || []).flatMap((t) => [t, ...(t.children || [])]);
+// 소분류로 저장된 기록의 이모지·색 스냅샷 = 대분류
+const subCategorySnapshot = (parent) => ({ category_emoji: parent.emoji || '', category_color: parent.color || tileBg(parent.name) });
+
 export const db = {
   // ---------- 분류 ----------
+  // 대분류 목록(0145). 각 대분류의 children = 소분류(이모지·색은 대분류 것을 물려받음, parent_name).
+  // 소분류까지 한 줄로 필요하면 flatCategories(목록)
   async listCategories(type) {
     let q = supabase.from('categories').select('*').order('sort_order').order('id');
     if (type) q = q.eq('type', type);
-    return unwrap(await q);
+    return categoryTree(unwrap(await q));
   },
-  async addCategory(userId, type, name, emoji = '', color = '') {
-    const existing = unwrap(await supabase.from('categories').select('sort_order').eq('type', type).order('sort_order', { ascending: false }).limit(1));
+  // parentId: 소분류로 추가(같은 수입/지출, 대분류 아래 맨 뒤)
+  async addCategory(userId, type, name, emoji = '', color = '', parentId = null) {
+    let q = supabase.from('categories').select('sort_order').eq('type', type).order('sort_order', { ascending: false }).limit(1);
+    q = parentId ? q.eq('parent_id', parentId) : q.is('parent_id', null);
+    const existing = unwrap(await q);
     const next = (existing[0]?.sort_order ?? -1) + 1;
-    return unwrap(await supabase.from('categories').insert({ user_id: userId, type, name, emoji, color, sort_order: next }).select().single());
+    return unwrap(await supabase.from('categories').insert({
+      user_id: userId, type, name, emoji: parentId ? '' : emoji, color: parentId ? '' : color, sort_order: next, ...(parentId ? { parent_id: parentId } : {}),
+    }).select().single());
   },
   async updateCategory(id, patch) {
     const cat = unwrap(await supabase.from('categories').update(patch).eq('id', id).select().single());
-    // 이 분류로 등록된 기존 거래의 스냅샷(이름/이모지/배경색)도 함께 갱신
-    await supabase.from('transactions').update({ category_name: cat.name, category_emoji: cat.emoji || '', category_color: cat.color || '' }).eq('category_id', id);
+    // 이 분류로 등록된 기존 거래의 스냅샷(이름/이모지/배경색)도 함께 갱신 — 소분류는 대분류의 이모지·색
+    if (cat.parent_id) {
+      const parent = unwrap(await supabase.from('categories').select('*').eq('id', cat.parent_id).single());
+      await supabase.from('transactions').update({ category_name: cat.name, ...subCategorySnapshot(parent) }).eq('category_id', id);
+    } else {
+      await supabase.from('transactions').update({ category_name: cat.name, category_emoji: cat.emoji || '', category_color: cat.color || '' }).eq('category_id', id);
+      const subs = unwrap(await supabase.from('categories').select('id').eq('parent_id', id)).map((x) => x.id);
+      if (subs.length) await supabase.from('transactions').update(subCategorySnapshot(cat)).in('category_id', subs);
+    }
     return cat;
   },
   async deleteCategory(id) {
@@ -448,12 +479,17 @@ export const db = {
   async listDefaultCategories(type) {
     let q = supabase.from('default_categories').select('*').order('sort_order').order('id');
     if (type) q = q.eq('type', type);
-    return unwrap(await q);
+    return categoryTree(unwrap(await q));
   },
-  async addDefaultCategory(type, name, emoji = '', color = '', locked = false) {
-    const existing = unwrap(await supabase.from('default_categories').select('sort_order').eq('type', type).order('sort_order', { ascending: false }).limit(1));
+  async addDefaultCategory(type, name, emoji = '', color = '', locked = false, parentId = null) {
+    let q = supabase.from('default_categories').select('sort_order').eq('type', type).order('sort_order', { ascending: false }).limit(1);
+    q = parentId ? q.eq('parent_id', parentId) : q.is('parent_id', null);
+    const existing = unwrap(await q);
     const next = (existing[0]?.sort_order ?? -1) + 1;
-    return unwrap(await supabase.from('default_categories').insert({ type, name, emoji, color, sort_order: next, ...(locked ? { locked: true } : {}) }).select().single());
+    return unwrap(await supabase.from('default_categories').insert({
+      type, name, emoji: parentId ? '' : emoji, color: parentId ? '' : color, sort_order: next,
+      ...(locked && !parentId ? { locked: true } : {}), ...(parentId ? { parent_id: parentId } : {}),
+    }).select().single());
   },
   async updateDefaultCategory(id, patch) {
     return unwrap(await supabase.from('default_categories').update(patch).eq('id', id).select().single());
@@ -2121,11 +2157,19 @@ export const db = {
     // 2) 수입/지출 분류
     const categoryIdMap = {};
     const catRows = [...(data.income_categories || []), ...(data.expense_categories || [])];
-    for (const c of catRows) {
+    // 대분류 먼저, 소분류(0145)는 대분류 id 를 새 id 로 바꿔서(내보내기 형식: 대분류.children, 또는 parent_id 가 있는 행)
+    const subRows = [...catRows.flatMap((c) => (c.children || []).map((x) => ({ ...x, parent_id: c.id }))), ...catRows.filter((c) => c.parent_id != null)];
+    const topRows = catRows.filter((c) => c.parent_id == null);
+    for (const c of topRows) {
       const row = unwrap(await supabase.from('categories').insert({ user_id: userId, type: c.type, name: c.name, emoji: c.emoji || '', color: c.color || '', sort_order: c.sort_order ?? 0 }).select().single());
       categoryIdMap[c.id] = row.id;
     }
-    if (catRows.length) summary.categories = catRows.length;
+    for (const c of subRows) {
+      if (!categoryIdMap[c.parent_id]) continue;
+      const row = unwrap(await supabase.from('categories').insert({ user_id: userId, type: c.type, name: c.name, emoji: '', color: '', sort_order: c.sort_order ?? 0, parent_id: categoryIdMap[c.parent_id] }).select().single());
+      categoryIdMap[c.id] = row.id;
+    }
+    if (catRows.length) summary.categories = topRows.length + subRows.length;
 
     // 3) 분류별 예산(매핑에 없는 분류를 참조하던 행은 건너뜀)
     if (Array.isArray(data.category_budgets) && data.category_budgets.length) {

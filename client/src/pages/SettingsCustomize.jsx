@@ -24,6 +24,7 @@ const SECTIONS = [
     label: '통계',
     rows: [
       { key: 'statsView', label: '기본 뷰', options: [['donut', '원형 그래프'], ['table', '테이블']] },
+      { key: 'statsSub', label: '소분류 적용', sub: '분류별 통계', options: ON_OFF, ...bool('on', 'off') },
       { key: 'statsSettle', label: '정산 반영', sub: '분류별 통계', options: ON_OFF, ...bool('on', 'off') },
       { key: 'statsBudget', label: '예산', sub: '분류별 통계', options: SHOW_HIDE, ...bool('show', 'hide') },
       { key: 'statsShowExcluded', label: '집계 제외 원천', sub: '원천별 통계', options: SHOW_HIDE, ...bool('show', 'hide') },

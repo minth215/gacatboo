@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { db } from '../lib/db.js';
+import { db, flatCategories } from '../lib/db.js';
 import { today } from '../lib/format.js';
 
 const FIELD_TITLE = {
@@ -19,12 +19,16 @@ export default function BulkEditModal({ field, count, onClose, onApply }) {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (field === 'category') db.listCategories().then(setCategories).catch(() => {});
+    // 대분류 + 소분류(0145) 한 줄로(소분류는 대분류의 이모지·색)
+    if (field === 'category') db.listCategories().then((tops) => setCategories(flatCategories(tops))).catch(() => {});
     if (field === 'source') db.listSources().then(({ tree }) => setSources(tree)).catch(() => {});
   }, [field]);
 
-  const expenseCats = categories.filter((c) => c.type === 'expense');
-  const incomeCats = categories.filter((c) => c.type === 'income');
+  // 선택지: 소분류가 없는 대분류, 소분류가 있으면 "대분류 · 소분류"(대분류 자체는 고를 수 없음)
+  const pickable = (t) => categories.filter((c) => c.type === t && c.parent_id == null)
+    .flatMap((c) => (c.children?.length ? c.children.map((x) => ({ ...x, label: `${c.name} · ${x.name}` })) : [{ ...c, label: c.name }]));
+  const expenseCats = pickable('expense');
+  const incomeCats = pickable('income');
 
   const confirm = async () => {
     setError('');
@@ -89,12 +93,12 @@ export default function BulkEditModal({ field, count, onClose, onApply }) {
             <option value="">분류 선택</option>
             {expenseCats.length > 0 && (
               <optgroup label="지출">
-                {expenseCats.map((c) => <option key={c.id} value={c.id}>{c.emoji ? `${c.emoji} ` : ''}{c.name}</option>)}
+                {expenseCats.map((c) => <option key={c.id} value={c.id}>{c.emoji ? `${c.emoji} ` : ''}{c.label}</option>)}
               </optgroup>
             )}
             {incomeCats.length > 0 && (
               <optgroup label="수입">
-                {incomeCats.map((c) => <option key={c.id} value={c.id}>{c.emoji ? `${c.emoji} ` : ''}{c.name}</option>)}
+                {incomeCats.map((c) => <option key={c.id} value={c.id}>{c.emoji ? `${c.emoji} ` : ''}{c.label}</option>)}
               </optgroup>
             )}
           </select>

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { fmtP, fmtPUnit, getPrimary } from '../lib/primaryCurrency.js';
 import BudgetBar from '../components/BudgetBar.jsx';
 import { effectiveOf } from '../lib/budget.js';
@@ -142,6 +142,8 @@ export default function Stats() {
   // 기본값: 설정 > 가계부 커스터마이즈(분류별 통계 정산 반영 / 기본 뷰 / 예산 바 보기)
   const [prefs] = useState(() => loadPrefs(user?.id));
   const [settleReflect, setSettleReflect] = useState(prefs.statsSettle);
+  // 소분류 적용(0145): On 이면 소분류별, Off 면 대분류로 합쳐서
+  const [useSub, setUseSub] = useState(prefs.statsSub !== false);
   const [showBudget, setShowBudget] = useState(prefs.statsBudget); // 분류별 예산 게이지 보기
   const [showExcluded, setShowExcluded] = useState(prefs.statsShowExcluded !== false); // 원천별: 집계 제외 원천(회색) 보기
   const [chartMode, setChartMode] = useState(prefs.statsView === 'table' ? 'table' : 'donut'); // donut | table
@@ -210,11 +212,24 @@ export default function Stats() {
     else if (periodMode === 'month') setMonth((m) => shiftPeriod('month', m, delta));
   };
 
+  // 소분류 기록의 대분류 이름(분류 id 우선, 없으면 같은 유형의 소분류 이름으로)
+  const subParent = useMemo(() => {
+    const byId = new Map(); const byName = new Map();
+    allCats.forEach((c) => (c.children || []).forEach((x) => { byId.set(x.id, c.name); byName.set(`${c.type}|${x.name}`, c.name); }));
+    return { byId, byName };
+  }, [allCats]);
+  const catNameOf = useCallback((r) => {
+    const n = r.category_name || '미분류';
+    if (useSub) return n;
+    return (r.category_id != null && subParent.byId.get(r.category_id)) || subParent.byName.get(`${r.type}|${r.category_name}`) || n;
+  }, [useSub, subParent]);
+  const groupKeyOf = (r, view) => (view === 'category' ? { key: `c:${catNameOf(r)}`, name: catNameOf(r) } : keyOf(r, view));
+
   // ---------- 집계 ----------
   const groups = useMemo(() => {
     const map = new Map();
     rowsForView(rows, statView).filter((r) => r.type === tab && statAmount(r, statView, settleReflect) > 0 && !(statView === 'source' && !showExcluded && r.excluded)).forEach((r) => {
-      const { key, name } = keyOf(r, statView);
+      const { key, name } = groupKeyOf(r, statView);
       const cur = map.get(key) || { key, name, total: 0, count: 0, sourceId: r.source_id ?? null, excluded: statView === 'source' && !!r.excluded };
       cur.total += statAmount(r, statView, settleReflect);
       cur.count += 1;
@@ -223,7 +238,7 @@ export default function Stats() {
     return [...map.values()]
       .sort((a, b) => b.total - a.total)
       .map((g, i) => ({ ...g, color: g.excluded ? '#C7C3CC' : PALETTE[i % PALETTE.length] }));
-  }, [rows, tab, statView, settleReflect, showExcluded]);
+  }, [rows, tab, statView, settleReflect, showExcluded, catNameOf]);
 
   const total = groups.reduce((s, g) => s + g.total, 0);
 
@@ -384,7 +399,7 @@ export default function Stats() {
 
   // ---------- 상세 ----------
   const matchesDetail = (r, d) => {
-    if (d.view === 'category') return (r.category_name || '미분류') === d.name;
+    if (d.view === 'category') return catNameOf(r) === d.name;
     if (d.view === 'source') return d.sourceId != null ? r.source_id === d.sourceId : (r.source_name || '미지정') === d.name;
     return (itemNameOf(r) || r.category_name || '미분류') === d.name;
   };
@@ -434,7 +449,7 @@ export default function Stats() {
         .reduce((s, r) => s + statAmount(r, detail.view, settleReflect), 0);
       return { anchor: a, label: periodTickLabel(chartMeta.unit, a), amount, active: i === chartMeta.selectedIdx };
     });
-  }, [detail, chartMeta, chartRows, tab, settleReflect]);
+  }, [detail, chartMeta, chartRows, tab, settleReflect, catNameOf]);
 
   // 그래프에서 점을 눌렀을 때 그 기간으로 이동. 그래프는 움직이지 않고 선택 점만 바뀐다.
   const pickPeriod = (unit, a) => {
@@ -458,7 +473,7 @@ export default function Stats() {
       .map((r) => ({ ...r, dimmed: true }));
     if (!fullOnnuri.length) return list;
     return [...list, ...fullOnnuri].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : (b.id || 0) - (a.id || 0)));
-  }, [detail, rows, tab, settleReflect]);
+  }, [detail, rows, tab, settleReflect, catNameOf]);
 
   // 상세 뷰의 항목 카드를 눌러 기록 수정 페이지로 이동. 그룹 결제/입금 건은 가계부와
   // 동일하게 해당 그룹의 수정 화면으로 보낸다. 지금 화면 상태를 현재 history 항목에
@@ -684,7 +699,7 @@ export default function Stats() {
                 }}>
                   {(statView === 'source'
                     ? [['집계 제외 원천', showExcluded, setShowExcluded]]
-                    : [['정산 반영', settleReflect, setSettleReflect], ['예산', showBudget, setShowBudget]]).map(([label, on, set], i) => (
+                    : [['소분류 적용', useSub, setUseSub], ['정산 반영', settleReflect, setSettleReflect], ['예산', showBudget, setShowBudget]]).map(([label, on, set], i) => (
                     <div key={label} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14, padding: '9px 0', borderTop: i === 0 ? 'none' : '1px solid var(--k-divider)' }}>
                       <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--k-tx-4a4640)', whiteSpace: 'nowrap' }}>{label}</span>
                       <button

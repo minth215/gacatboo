@@ -1,17 +1,12 @@
 import { useState, useEffect } from 'react';
-import { db, transferDiffKrw } from '../lib/db.js';
+import { db, transferDiffKrw, flatCategories } from '../lib/db.js';
 import { fmtNum, fmtForeign, monthPillLabel } from '../lib/format.js';
 import { getPrimary, fmtP } from '../lib/primaryCurrency.js';
 import SwipeRow from './SwipeRow.jsx';
 
-// 분류명 → 부드러운 타일 배경 (시안의 파스텔 톤)
-export const TILE_BG = ['#fff1e6', '#eef1fb', '#e8f6ee', '#fde8ee', '#f3ecff', '#e7f5fb', '#fdf3e0'];
-export const tileBg = (key) => {
-  const s = key || '';
-  let h = 0;
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
-  return TILE_BG[h % TILE_BG.length];
-};
+// 분류명 → 부드러운 타일 배경 (시안의 파스텔 톤) — lib/tileBg.js(db 에서도 사용)
+export { TILE_BG, tileBg } from '../lib/tileBg.js';
+import { tileBg } from '../lib/tileBg.js';
 
 // PC 마우스 오버 시 내용이 잘렸으면 텍스트를 흐르게(marquee) 표시
 const marqueeOn = (e) => {
@@ -120,7 +115,8 @@ export default function TransactionList({
   const [incomeCatColors, setIncomeCatColors] = useState({});
   const [expenseCatColors, setExpenseCatColors] = useState({});
   useEffect(() => {
-    db.listCategories().then((cs) => {
+    db.listCategories().then((tops) => {
+      const cs = flatCategories(tops); // 소분류(0145)는 대분류 색
       const inc = {}; const exp = {};
       for (const c of cs) (c.type === 'income' ? inc : exp)[c.name] = c.color || '';
       setIncomeCatColors(inc);

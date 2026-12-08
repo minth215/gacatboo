@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useRef, Fragment, forwardRef, useImperativeHandle } from 'react';
 import { useSearchParams, useNavigate, useLocation } from 'react-router-dom';
-import { db } from '../lib/db.js';
+import { db, flatCategories } from '../lib/db.js';
 import { depositableTree, primarySettleSource } from '../lib/sourceFilter.js';
 import { useAuth } from '../lib/auth.jsx';
 import { fmtWon, fmtNum, today, dotDate, dotDateWithWeekday, monthPillLabel, isSettlement } from '../lib/format.js';
@@ -1021,8 +1021,8 @@ export function DepositsTab({ gid, deposits, isOwner, myMember, loadDep, nav, sh
   const [incomeCats, setIncomeCats] = useState([]);
   const [expenseCats, setExpenseCats] = useState([]);
   useEffect(() => {
-    db.listCategories('income').then(setIncomeCats).catch(() => {});
-    db.listCategories('expense').then(setExpenseCats).catch(() => {});
+    db.listCategories('income').then((t) => setIncomeCats(flatCategories(t))).catch(() => {});
+    db.listCategories('expense').then((t) => setExpenseCats(flatCategories(t))).catch(() => {});
   }, []);
   const delDeposit = async (d) => {
     if (!confirm('입금 내역을 삭제할까요? (연결된 가계부 항목도 삭제됩니다)')) return;

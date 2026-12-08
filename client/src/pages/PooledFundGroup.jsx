@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import FxAmount from '../components/FxAmount.jsx';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { db } from '../lib/db.js';
+import { db, flatCategories } from '../lib/db.js';
 import { fmtNum, monthPillLabel } from '../lib/format.js';
 import MembersPanel from '../components/MembersPanel.jsx';
 import { formatDate, DayCardRow, tileBg } from '../components/TransactionList.jsx';
@@ -29,7 +29,7 @@ export default function PooledFundGroup({ gid, group, members, isOwner, leaderNa
   const [cats, setCats] = useState([]);
   const [myPoolName, setMyPoolName] = useState('');
   const myPoolId = members.find((m) => m.user_id === userId)?.deposit_source_id ?? null;
-  useEffect(() => { db.listCategories().then(setCats).catch(() => {}); }, []);
+  useEffect(() => { db.listCategories().then((tops) => setCats(flatCategories(tops))).catch(() => {}); }, []);
   useEffect(() => {
     if (!myPoolId) return;
     db.listSources().then(({ flat }) => setMyPoolName(flat.find((x) => x.id === myPoolId)?.name || '')).catch(() => {});

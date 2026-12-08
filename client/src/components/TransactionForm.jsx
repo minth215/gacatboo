@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { db } from '../lib/db.js';
+import { db, flatCategories } from '../lib/db.js';
 import { depositableTree } from '../lib/sourceFilter.js';
 import { useAuth } from '../lib/auth.jsx';
 import { today, dotDate, dotDateWithWeekday, fmtWon, fmtNum, renderTemplate, addMonthsClamped, newUuid } from '../lib/format.js';
@@ -572,7 +572,9 @@ const TransactionForm = forwardRef(function TransactionForm({
 
   const [categoriesLoaded, setCategoriesLoaded] = useState(false);
   useEffect(() => {
-    db.listCategories().then((cs) => {
+    db.listCategories().then((tops) => {
+      // 대분류 + 소분류(0145)를 한 줄로 — 소분류는 대분류의 이모지·색을 물려받음
+      const cs = flatCategories(tops);
       setCategories(cs);
       // 신규 작성 시 기본 분류 자동 선택(예: 그룹 결제 → '구독')
       if (!editing && !categoryId && defaultCategoryName) {
@@ -731,13 +733,14 @@ const TransactionForm = forwardRef(function TransactionForm({
     setScanError('');
     setScanBusy(true);
     try {
-      const expenseCategoryNames = categories.filter((c) => c.type === 'expense').map((c) => c.name);
+      // 소분류가 있는 대분류는 고를 수 없으므로 제외(소분류 이름으로 맞춤)
+      const expenseCategoryNames = categories.filter((c) => c.type === 'expense' && !c.children?.length).map((c) => c.name);
       const result = await db.parseReceipt(base64, mimeType, expenseCategoryNames);
       if (!fixedType) setType('expense');
       if (result.date) onDateChange(result.date);
       if (result.merchant) setContentOverride(result.merchant);
       if (result.category) {
-        const c = categories.find((x) => x.type === 'expense' && x.name === result.category);
+        const c = categories.find((x) => x.type === 'expense' && x.name === result.category && !x.children?.length);
         if (c) setCategoryId(String(c.id));
       }
       // 구매 품목을 항목 행에 하나씩 채워줌(수량이 따로 적혀 있지 않으면 1).
@@ -774,7 +777,8 @@ const TransactionForm = forwardRef(function TransactionForm({
     runReceiptScan(autoReceiptBase64, autoReceiptMime || 'image/jpeg');
   }, [autoReceiptBase64, categoriesLoaded]);
 
-  const catOptions = useMemo(() => categories.filter((c) => c.type === type), [categories, type]);
+  // 선택지는 대분류 기준: 소분류가 있으면 대분류는 라벨(optgroup)만, 소분류가 없으면 대분류 자체를 선택
+  const catOptions = useMemo(() => categories.filter((c) => c.type === type && c.parent_id == null), [categories, type]);
   const selCategory = categories.find((c) => String(c.id) === String(categoryId));
   // 공금 이체(출금=수입)는 분류가 정산이어도 정산 대상은 서버가 자동으로(마지막 입금) — 일반 내용/금액 표
   // 공금 이체: 다른 멤버의 기록(총무가 대신 입력/조회)은 개인 원천·분류·정산 대상을 보이지도 입력하지도 않음
@@ -1602,7 +1606,13 @@ const TransactionForm = forwardRef(function TransactionForm({
               {categoryId === SNAP && (
                 <option value={SNAP}>{initial?.category_emoji ? `${initial.category_emoji} ` : ''}{initial?.category_name} (기존)</option>
               )}
-              {catOptions.map((c) => <option key={c.id} value={c.id}>{c.emoji ? `${c.emoji} ` : ''}{c.name}</option>)}
+              {catOptions.map((c) => (c.children?.length ? (
+                <optgroup key={c.id} label={`${c.emoji ? `${c.emoji} ` : ''}${c.name}`}>
+                  {/* 소분류가 생기기 전에 대분류로 저장된 기록은 그 값 그대로 보이게 */}
+                  {String(categoryId) === String(c.id) && <option value={c.id}>{c.name}</option>}
+                  {c.children.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                </optgroup>
+              ) : <option key={c.id} value={c.id}>{c.emoji ? `${c.emoji} ` : ''}{c.name}</option>))}
               <option value="__edit__">편집</option>
             </select>
           </div>

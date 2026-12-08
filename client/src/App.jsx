@@ -18,6 +18,7 @@ import PasswordChange from './pages/PasswordChange.jsx';
 import Withdraw from './pages/Withdraw.jsx';
 import FriendManage from './pages/FriendManage.jsx';
 import CategoryManage from './pages/CategoryManage.jsx';
+import CategoryEdit from './pages/CategoryEdit.jsx';
 import BudgetManage from './pages/BudgetManage.jsx';
 import BudgetSet from './pages/BudgetSet.jsx';
 import SourceEdit from './pages/SourceEdit.jsx';
@@ -105,6 +106,7 @@ export default function App() {
         <Route path="/settings/friends/add" element={<FriendAdd />} />
         <Route path="/settings/friends/:id/edit" element={<FriendEdit />} />
         <Route path="/settings/categories/:type" element={<CategoryManage />} />
+        <Route path="/settings/categories/:type/:id" element={<CategoryEdit key={location.pathname} />} />
         <Route path="/settings/budget" element={<BudgetManage />} />
         <Route path="/settings/budget/:type/:categoryId" element={<BudgetSet />} />
         <Route path="/settings/sources" element={<SourceManage />} />
@@ -133,6 +135,7 @@ export default function App() {
         <Route path="/admin/users/new" element={<Protected adminOnly><AdminUserCreate /></Protected>} />
         <Route path="/admin/users/:id" element={<Protected adminOnly><AdminUserDetail /></Protected>} />
         <Route path="/admin/defaults/categories" element={<Protected adminOnly><CategoryManage admin /></Protected>} />
+        <Route path="/admin/defaults/categories/:type/:id" element={<Protected adminOnly><CategoryEdit admin key={location.pathname} /></Protected>} />
         <Route path="/admin/defaults/sources" element={<Protected adminOnly><SourceManage admin /></Protected>} />
         <Route path="/admin/defaults/sources/new" element={<Protected adminOnly><SourceEdit admin key="new" /></Protected>} />
         <Route path="/admin/defaults/sources/:parentId/new" element={<Protected adminOnly><SourceEdit admin key={location.pathname} /></Protected>} />

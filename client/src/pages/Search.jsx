@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { db } from '../lib/db.js';
+import { db, flatCategories } from '../lib/db.js';
 import { useAuth } from '../lib/auth.jsx';
 import { fmtPUnit } from '../lib/primaryCurrency.js';
 import TransactionList from '../components/TransactionList.jsx';
@@ -30,7 +30,8 @@ export default function Search() {
 
   useEffect(() => {
     db.listCategories()
-      .then((cs) => setCatOptions([...new Set(cs.map((c) => c.name).filter(Boolean))]))
+      // 대분류 + 소분류(0145) 이름
+      .then((cs) => setCatOptions([...new Set(flatCategories(cs).map((c) => c.name).filter(Boolean))]))
       .catch(() => {});
     db.listSources()
       .then(({ flat }) => setSrcOptions([...new Set(flat.map((s) => s.name).filter(Boolean))]))

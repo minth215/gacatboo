@@ -9,6 +9,7 @@ export const PREF_DEFAULTS = {
   ledgerSettle: true,        // 가계부 요약(수입/지출/합계) 정산 반영
   groupShowEnded: false,     // 그룹 목록에 종료된 그룹 보기
   statsView: 'donut',        // 통계 기본 뷰: donut | table
+  statsSub: true,            // 분류별 통계 소분류 적용(OFF 면 대분류로 합쳐서)
   statsSettle: true,         // 분류별 통계 정산 반영
   statsBudget: true,         // 분류별 통계 예산 바 보기
   statsShowExcluded: true,   // 원천별 통계에 집계 제외 원천(회색) 보기

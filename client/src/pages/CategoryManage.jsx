@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useNavigate } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { useAuth } from '../lib/auth.jsx';
 import { useDragReorder } from '../lib/useDragReorder.js';
@@ -7,17 +7,20 @@ import PageHeader from '../components/PageHeader.jsx';
 import { tileBg, DayCardRow } from '../components/TransactionList.jsx';
 
 // 통계 페이지 원형 그래프 팔레트(Stats.jsx 의 PALETTE)를 흰색 85% 비율로 섞어 훨씬 연하게 만든 색.
-const PALETTE = ['#FFE9EF', '#FDF1E2', '#E6F0F9', '#EEECFC', '#DFFAF5', '#FFFBFB', '#FFF4F1', '#F0F8F6', '#F6F2FC', '#ECF4F9', '#FFF7E4', '#E9F8EB', '#FBEEF6'];
+export const PALETTE = ['#FFE9EF', '#FDF1E2', '#E6F0F9', '#EEECFC', '#DFFAF5', '#FFFBFB', '#FFF4F1', '#F0F8F6', '#F6F2FC', '#ECF4F9', '#FFF7E4', '#E9F8EB', '#FBEEF6'];
 
 // 수입 "정산"은 정산 로직이 이름으로 찾는 분류라 항상 고정
-const IS_SETTLE = (c, type) => (c.type || type) === 'income' && c.name === '정산';
+export const IS_SETTLE = (c, type) => (c.type || type) === 'income' && c.name === '정산';
 // 고정 항목(0079 locked): 삭제·이름 변경 불가. 관리자는 분류 기본값 관리에서 토글로 지정.
-const LOCKED = (c, type) => !!c.locked || IS_SETTLE(c, type);
+export const LOCKED = (c, type) => !!c.locked || IS_SETTLE(c, type);
 
 // admin=true: 관리자 > 기타 관리 > 분류 기본값 관리(새 가입자에게 만들어 줄 분류). 수입/지출 탭으로 전환.
 export default function CategoryManage({ admin = false }) {
   const params = useParams(); // income | expense
-  const [adminType, setAdminType] = useState('expense');
+  const nav = useNavigate();
+  // 관리자 수입/지출 탭: 수정 페이지에 다녀와도 유지
+  const [adminType, setAdminTypeState] = useState(() => { try { return sessionStorage.getItem('gacatboo.adminCatType') || 'expense'; } catch { return 'expense'; } });
+  const setAdminType = (t) => { setAdminTypeState(t); try { sessionStorage.setItem('gacatboo.adminCatType', t); } catch { /* 무시 */ } };
   const type = admin ? adminType : params.type;
   const { user } = useAuth();
   const api = admin ? {
@@ -54,7 +57,8 @@ export default function CategoryManage({ admin = false }) {
   // editor.locked: 고정 항목 여부(관리자: 토글로 변경, 사용자: 이름 수정 불가)
   // editor.settle: 수입 "정산"(항상 고정, 관리자도 이름·고정 해제 불가)
   const openAdd = () => setEditor({ name: '', emoji: '💰', color: PALETTE[0], locked: false, settle: false });
-  const openEdit = (c) => setEditor({ id: c.id, locked: LOCKED(c, type), settle: IS_SETTLE(c, type), name: c.name, emoji: c.emoji || '', color: c.color || tileBg(c.name) });
+  // 분류 카드를 누르면 수정 페이지(상단 분류 설정 + 소분류 목록, 0145)
+  const openEdit = (c) => nav(admin ? `/admin/defaults/categories/${type}/${c.id}` : `/settings/categories/${type}/${c.id}`);
   // 이름 입력 잠금: 사용자는 고정 항목, 관리자는 "정산"만
   const nameDisabled = !!editor?.id && (admin ? editor.settle : editor.locked);
   const closeModal = () => setEditor(null);
@@ -73,7 +77,7 @@ export default function CategoryManage({ admin = false }) {
     } catch (e) { alert(e.message); }
   };
   const del = async (c) => {
-    if (!confirm(`'${c.name}' 분류를 삭제할까요?`)) return;
+    if (!confirm(`'${c.name}'${c.children?.length ? ' 및 소분류' : ''} 분류를 삭제할까요?`)) return;
     try { await api.remove(c.id); setOpenId(null); load(); } catch (e) { alert(e.message); }
   };
 
@@ -122,7 +126,15 @@ export default function CategoryManage({ admin = false }) {
                 >
                   <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 12 }}>
                     <span style={{ width: 38, height: 38, borderRadius: 12, background: c.color || tileBg(c.name), display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 16.5, flex: 'none' }}>{c.emoji}</span>
-                    <span style={{ flex: 1, minWidth: 0, fontSize: 13.75, fontWeight: 600, color: 'var(--k-tx-191722)' }}>{c.name}</span>
+                    {/* 소분류가 있으면 두 줄: 분류 이름 + 회색 가는 글씨로 소분류 */}
+                    <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                      <span style={{ fontSize: 13.75, fontWeight: 600, color: 'var(--k-tx-191722)' }}>{c.name}</span>
+                      {c.children?.length > 0 && (
+                        <span style={{ fontSize: 11.5, fontWeight: 400, color: 'var(--k-tx-a29ead)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {c.children.map((x) => x.name).join(', ')}
+                        </span>
+                      )}
+                    </span>
                     <span
                       className="cat-drag-handle" aria-label="순서 변경"
                       onPointerDown={(e) => { e.stopPropagation(); startDrag(c.id)(e); }} onClick={(e) => e.stopPropagation()}
@@ -150,55 +162,65 @@ export default function CategoryManage({ admin = false }) {
               </button>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <div style={{ position: 'relative', width: 52, height: 52, flex: 'none' }}>
-                <div style={{ position: 'absolute', inset: 0, borderRadius: 14, background: editor.color, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22, pointerEvents: 'none' }}>{editor.emoji}</div>
-                <input
-                  type="text" value={editor.emoji} maxLength={2} autoFocus
-                  onChange={(e) => setEditor({ ...editor, emoji: [...e.target.value].slice(-1).join('') })}
-                  className="catmodal-emoji-input"
-                />
-              </div>
-              <input
-                type="text" placeholder="분류 이름" value={editor.name} onChange={(e) => setEditor({ ...editor, name: e.target.value })} disabled={nameDisabled}
-                onKeyDown={(e) => e.key === 'Enter' && save()}
-                className="catmodal-name-input"
-              />
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7,1fr)', gap: '10px 8px' }}>
-              {PALETTE.map((sw) => (
-                <button
-                  type="button" key={sw} aria-label={sw} onClick={() => setEditor({ ...editor, color: sw })}
-                  className="catmodal-swatch"
-                  style={{ background: sw, border: editor.color === sw ? '2px solid var(--k-bd-191722)' : '1.5px solid var(--k-bd-e4e2e6)', boxShadow: editor.color === sw ? '0 0 0 3px var(--k-bd-efeef2)' : 'none' }}
-                />
-              ))}
-              <label className="catmodal-swatch catmodal-custom-swatch">
-                <input type="color" value={editor.color} onChange={(e) => setEditor({ ...editor, color: e.target.value })} style={{ position: 'absolute', inset: -4, width: 'calc(100% + 8px)', height: 'calc(100% + 8px)', cursor: 'pointer', opacity: 0 }} />
-                <svg width="13" viewBox="0 0 24 24" fill="none" stroke="#a29ead" strokeWidth="2.4" strokeLinecap="round" style={{ pointerEvents: 'none' }}><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
-              </label>
-            </div>
-
-            {admin && (
-              // 고정 항목 토글(삭제·이름 변경 불가 항목). "정산"은 항상 고정.
-              <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, cursor: editor.settle ? 'default' : 'pointer' }}>
-                <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                  <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--k-tx-191722)' }}>고정 항목</span>
-                  <span style={{ fontSize: 11, color: 'var(--k-tx-a29ead)' }}>회원이 삭제하거나 이름을 바꿀 수 없어요</span>
-                </span>
-                <button
-                  type="button" role="switch" aria-checked={!!editor.locked} aria-label="고정 항목" disabled={editor.settle}
-                  className={`ios-toggle${editor.locked ? ' on' : ''}`} onClick={() => setEditor({ ...editor, locked: !editor.locked })}
-                  style={editor.settle ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
-                ><span className="ios-toggle-knob" /></button>
-              </label>
-            )}
+            <CategoryFields editor={editor} setEditor={setEditor} nameDisabled={nameDisabled} admin={admin} onEnter={save} />
 
             <button className="btn-ink-pill" style={{ marginTop: 4 }} onClick={save}>저장</button>
           </div>
         </div>
       )}
     </div>
+  );
+}
+
+// 분류 설정 입력(이모지·이름·색·관리자 고정 항목) — 분류 추가 모달과 분류 수정 페이지(CategoryEdit) 공용
+export function CategoryFields({ editor, setEditor, nameDisabled, admin, onEnter, autoFocus = true }) {
+  return (
+    <>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <div style={{ position: 'relative', width: 52, height: 52, flex: 'none' }}>
+          <div style={{ position: 'absolute', inset: 0, borderRadius: 14, background: editor.color, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22, pointerEvents: 'none' }}>{editor.emoji}</div>
+          <input
+            type="text" value={editor.emoji} maxLength={2} autoFocus={autoFocus}
+            onChange={(e) => setEditor({ ...editor, emoji: [...e.target.value].slice(-1).join('') })}
+            className="catmodal-emoji-input"
+          />
+        </div>
+        <input
+          type="text" placeholder="분류 이름" value={editor.name} onChange={(e) => setEditor({ ...editor, name: e.target.value })} disabled={nameDisabled}
+          onKeyDown={(e) => e.key === 'Enter' && onEnter?.()}
+          className="catmodal-name-input"
+        />
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7,1fr)', gap: '10px 8px' }}>
+        {PALETTE.map((sw) => (
+          <button
+            type="button" key={sw} aria-label={sw} onClick={() => setEditor({ ...editor, color: sw })}
+            className="catmodal-swatch"
+            style={{ background: sw, border: editor.color === sw ? '2px solid var(--k-bd-191722)' : '1.5px solid var(--k-bd-e4e2e6)', boxShadow: editor.color === sw ? '0 0 0 3px var(--k-bd-efeef2)' : 'none' }}
+          />
+        ))}
+        <label className="catmodal-swatch catmodal-custom-swatch">
+          <input type="color" value={editor.color} onChange={(e) => setEditor({ ...editor, color: e.target.value })} style={{ position: 'absolute', inset: -4, width: 'calc(100% + 8px)', height: 'calc(100% + 8px)', cursor: 'pointer', opacity: 0 }} />
+          <svg width="13" viewBox="0 0 24 24" fill="none" stroke="#a29ead" strokeWidth="2.4" strokeLinecap="round" style={{ pointerEvents: 'none' }}><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+        </label>
+      </div>
+
+      {admin && (
+        // 고정 항목 토글(삭제·이름 변경 불가 항목). "정산"은 항상 고정.
+        <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, cursor: editor.settle ? 'default' : 'pointer' }}>
+          <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--k-tx-191722)' }}>고정 항목</span>
+            <span style={{ fontSize: 11, color: 'var(--k-tx-a29ead)' }}>회원이 삭제하거나 이름을 바꿀 수 없어요</span>
+          </span>
+          <button
+            type="button" role="switch" aria-checked={!!editor.locked} aria-label="고정 항목" disabled={editor.settle}
+            className={`ios-toggle${editor.locked ? ' on' : ''}`} onClick={() => setEditor({ ...editor, locked: !editor.locked })}
+            style={editor.settle ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
+          ><span className="ios-toggle-knob" /></button>
+        </label>
+      )}
+
+    </>
   );
 }
