@@ -247,7 +247,8 @@ export const db = {
 
   // ---------- 원천 ----------
   async listSources() {
-    const raw = unwrap(await supabase.from('sources').select('*').order('sort_order').order('id'));
+    // 삭제된 원천(0142 deleted_at)은 제외 — 삭제된 원천 페이지에서만 조회
+    const raw = unwrap(await supabase.from('sources').select('*').order('sort_order').order('id')).filter((s) => !s.deleted_at);
     // 현재 금액(0085): 기준 금액 + 기준 시점 이후~오늘 기록 합. 함수가 없으면(마이그레이션 전) 기준 금액 그대로
     const { data: bal } = await supabase.rpc('my_source_balances');
     const balMap = new Map((bal || []).map((b) => [b.source_id, Number(b.current_balance)]));
@@ -293,14 +294,44 @@ export const db = {
   async reorderDefaultSources(orderedIds) {
     await Promise.all(orderedIds.map((id, i) => supabase.from('default_sources').update({ sort_order: i }).eq('id', id)));
   },
+  // 삭제 = 삭제 표시(0142). 원천 그룹이면 그 아래 원천도 함께. 설정·기록 연결은 그대로 남아 복원 가능
   async deleteSource(id) {
-    return unwrap(await supabase.from('sources').delete().eq('id', id));
+    const { error } = await supabase.rpc('delete_source', { p_id: id });
+    if (error) throw new Error(error.message);
+  },
+  // 삭제된 원천 목록(최근 삭제 순) — parent_name: 원천 그룹 이름(그룹도 삭제됐으면 parent_deleted)
+  async listDeletedSources() {
+    const all = unwrap(await supabase.from('sources').select('*'));
+    const byId = new Map(all.map((x) => [x.id, x]));
+    return all.filter((x) => x.deleted_at)
+      .map((x) => {
+        const p = x.parent_id != null ? byId.get(x.parent_id) : null;
+        return {
+          ...x, parent_name: p?.name || '', parent_deleted: !!p?.deleted_at,
+          // 원천 그룹: 함께 지웠던 원천 수
+          child_count: x.parent_id == null ? all.filter((c) => c.parent_id === x.id && c.deleted_at === x.deleted_at).length : 0,
+        };
+      })
+      .sort((a, b) => (a.deleted_at < b.deleted_at ? 1 : a.deleted_at > b.deleted_at ? -1 : b.id - a.id));
+  },
+  // 복원(0142): 원천 그룹이면 함께 지웠던 원천도, 원천이면 지워진 원천 그룹도 함께
+  async restoreSource(id) {
+    const { error } = await supabase.rpc('restore_source', { p_id: id });
+    if (error) throw new Error(error.message);
+  },
+  // 새 원천 추가 시 같은 이름의 삭제된 원천(원천 그룹은 그룹끼리, 원천은 원천끼리)
+  async findDeletedSourceByName(name, isGroup) {
+    let q = supabase.from('sources').select('id, name, parent_id, deleted_at').eq('name', name).not('deleted_at', 'is', null)
+      .order('deleted_at', { ascending: false }).limit(1);
+    q = isGroup ? q.is('parent_id', null) : q.not('parent_id', 'is', null);
+    const { data } = await q;
+    return data?.[0] || null;
   },
   // 온누리 가맹점 결제(0086·0087): 차감할 디지털 온누리 원천(첫 세부 항목)만 지정.
   // 차감액은 저장 시점이 아니라 차감 시점(기록 날짜순) 잔액으로 서버가 계산(my_onnuri_deductions).
   async onnuriFields(on) {
     if (!on) return { onnuri: false, onnuri_source_id: null, onnuri_amount: null };
-    const flat = unwrap(await supabase.from('sources').select('id, parent_id, group_type, sort_order').order('sort_order').order('id'));
+    const flat = unwrap(await supabase.from('sources').select('*').order('sort_order').order('id')).filter((s) => !s.deleted_at);
     const onnuriTops = flat.filter((s) => s.parent_id == null && s.group_type === 'onnuri').map((s) => s.id);
     const item = onnuriTops.map((tid) => flat.find((s) => s.parent_id === tid)).find(Boolean);
     return { onnuri: true, onnuri_source_id: item?.id ?? null, onnuri_amount: null };

@@ -24,6 +24,7 @@ import SourceEdit from './pages/SourceEdit.jsx';
 import GroupMyMember from './pages/GroupMyMember.jsx';
 import AdminUserCreate from './pages/AdminUserCreate.jsx';
 import SourceManage from './pages/SourceManage.jsx';
+import SourceDeleted from './pages/SourceDeleted.jsx';
 import CardBenefits from './pages/CardBenefits.jsx';
 import GroupCategoryManage from './pages/GroupCategoryManage.jsx';
 import CurrencySettings from './pages/CurrencySettings.jsx';
@@ -107,6 +108,7 @@ export default function App() {
         <Route path="/settings/budget" element={<BudgetManage />} />
         <Route path="/settings/budget/:type/:categoryId" element={<BudgetSet />} />
         <Route path="/settings/sources" element={<SourceManage />} />
+        <Route path="/settings/sources/deleted" element={<SourceDeleted />} />
         <Route path="/settings/sources/new" element={<SourceEdit key="new" />} />
         <Route path="/settings/sources/:parentId/new" element={<SourceEdit key={location.pathname} />} />
         <Route path="/settings/sources/:id/edit" element={<SourceEdit key={location.pathname} />} />

@@ -121,6 +121,17 @@ export default function SourceManage({ admin = false }) {
         );
       })}
 
+      {/* 삭제된 원천(0142): 누르면 삭제된 원천 페이지(복원) */}
+      {!admin && (
+        <button
+          type="button" className="tx-daycard" onClick={() => nav('/settings/sources/deleted')}
+          style={{ marginTop: 22, width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '15px 16px', border: 'none', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left' }}
+        >
+          <span style={{ flex: 1, fontSize: 13.75, fontWeight: 700, color: 'var(--k-tx-191722)' }}>삭제된 원천</span>
+          <svg width="16" viewBox="0 0 24 24" fill="none" stroke="#c7c3cc" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ flex: 'none' }}><polyline points="9 6 15 12 9 18" /></svg>
+        </button>
+      )}
+
     </div>
   );
 }

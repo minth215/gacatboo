@@ -9,6 +9,7 @@ import BareSelect from '../components/BareSelect.jsx';
 import HelpTip from '../components/HelpTip.jsx';
 import { getPrimary } from '../lib/primaryCurrency.js';
 import { fetchKrwRate, fxRateUnit } from '../lib/currency.js';
+import ConfirmModal from '../components/ConfirmModal.jsx';
 
 const isCardGroup = (t) => t === 'credit' || t === 'check';
 const GROUP_TYPES = [['general', '일반'], ['credit', '신용카드'], ['check', '체크카드'], ['onnuri', '디지털 온누리']];
@@ -77,6 +78,8 @@ export default function SourceEdit({ admin = false }) {
   const [tree, setTree] = useState(null);
   const [form, setForm] = useState(null);
   const [busy, setBusy] = useState(false);
+  // 새 원천 이름이 삭제된 원천과 같으면 "복원 / 새로 생성" 선택(0142)
+  const [dupDeleted, setDupDeleted] = useState(null);
   const [toast, setToast] = useState('');
   // 금액 화폐 선택지: 주 화폐 + 보조 화폐(화폐 설정)
   const [userCurrencies, setUserCurrencies] = useState([]);
@@ -159,9 +162,20 @@ export default function SourceEdit({ admin = false }) {
   const typeLabel = (t) => TYPE_LABEL[t] || '';
   // 디지털 온누리 그룹이 있으면 카드 원천에 "디지털 온누리 연결" 토글
   const hasOnnuri = tree.some((t) => t.group_type === 'onnuri');
-  const save = async () => {
+  const restoreDup = async () => {
+    const d = dupDeleted;
+    setDupDeleted(null);
+    if (!d || busy) return;
+    setBusy(true);
+    try { await db.restoreSource(d.id); nav(-1); } catch (e) { alert(e.message); setBusy(false); }
+  };
+  const save = async (skipDupCheck = false) => {
     const name = form.name.trim();
     if (!name) return alert('이름을 입력하세요.');
+    if (isNew && !admin && !skipDupCheck) {
+      const d = await db.findDeletedSourceByName(name, isGroup).catch(() => null);
+      if (d) { setDupDeleted(d); return; }
+    }
     // 대금 납부 자동 입력 ON: 대금 납부 영역 전체 필수
     if (!admin && creditItem && form.autoBill) {
       const d = Number(form.paymentDay);
@@ -557,7 +571,16 @@ export default function SourceEdit({ admin = false }) {
         ) : excludeRow(labelStyle))}
 
         {toast && <div key={toastKey} className="settle-toast">{toast}</div>}
-        <button type="button" className="btn-ink-pill" style={{ marginTop: 6 }} disabled={busy || !form.name.trim()} onClick={save}>
+        {dupDeleted && (
+          <ConfirmModal
+            message="동일한 이름의 삭제된 원천이 존재합니다. 복원하시겠습니까?"
+            yesLabel="복원" noLabel="새로 생성"
+            onYes={restoreDup}
+            onNo={() => { setDupDeleted(null); save(true); }}
+            onCancel={() => setDupDeleted(null)}
+          />
+        )}
+        <button type="button" className="btn-ink-pill" style={{ marginTop: 6 }} disabled={busy || !form.name.trim()} onClick={() => save()}>
           {busy ? '저장 중…' : isNew ? '추가' : '저장'}
         </button>
       </div>

@@ -487,6 +487,11 @@ const TransactionForm = forwardRef(function TransactionForm({
   const [categories, setCategories] = useState([]);
   const [sources, setSources] = useState([]);
   const [sourcesFlat, setSourcesFlat] = useState([]);
+  // 기록의 원천이 삭제된 원천(0142, 목록에 없음)이면 "(기존)" 표시로 — 저장해도 연결은 유지
+  useEffect(() => {
+    if (!sourcesFlat.length || !initial?.source_id || sourceId !== String(initial.source_id)) return;
+    if (!sourcesFlat.some((x) => String(x.id) === sourceId) && initial.source_name) setSourceId(SNAP);
+  }, [sourcesFlat]); // eslint-disable-line react-hooks/exhaustive-deps
   const [recentExpenses, setRecentExpenses] = useState([]);
   const [contentSuggestions, setContentSuggestions] = useState([]);
   const [contentSuggestOpen, setContentSuggestOpen] = useState(false);
@@ -1163,6 +1168,8 @@ const TransactionForm = forwardRef(function TransactionForm({
       to_source_name = sourcesFlat.find((x) => x.id === to_source_id)?.name || '';
     } else if (sourceId === SNAP) {
       source_name = initial?.source_name || '';
+      // 삭제된 원천(0142)으로 기록된 경우 연결은 유지(복원하면 그대로)
+      source_id = initial?.source_id ?? null;
     } else if (sourceId) {
       source_id = Number(sourceId);
       const s = sourcesFlat.find((x) => x.id === source_id);
@@ -1249,6 +1256,8 @@ const TransactionForm = forwardRef(function TransactionForm({
       to_source_name = sourcesFlat.find((x) => x.id === to_source_id)?.name || '';
     } else if (sourceId === SNAP) {
       source_name = initial?.source_name || '';
+      // 삭제된 원천(0142)으로 기록된 경우 연결은 유지(복원하면 그대로)
+      source_id = initial?.source_id ?? null;
     } else if (sourceId) {
       source_id = Number(sourceId);
       const s = sourcesFlat.find((x) => x.id === source_id);
