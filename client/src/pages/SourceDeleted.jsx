@@ -10,7 +10,7 @@ const kstDate = (ts) => {
   return d.replaceAll('-', '.');
 };
 
-const DUP_MSG = '동일 그룹에 동일한 이름의 원천이 존재합니다';
+const DUP_MSGS = ['동일 그룹에 동일한 이름의 원천이 존재합니다', '동일한 이름의 원천 그룹이 존재합니다'];
 
 // 삭제된 원천(0142): 원천 관리 맨 아래 "삭제된 원천"에서 이동.
 // 누르면 복원(기존 설정 그대로), 왼쪽으로 밀면 휴지통 — 완전 삭제
@@ -26,8 +26,9 @@ export default function SourceDeleted() {
   const restore = async (s) => {
     if (!confirm('복원하시겠습니까?')) return;
     try { await db.restoreSource(s.id); load(); } catch (e) {
-      // 같은 원천 그룹에 같은 이름의 원천이 이미 있으면 복원 불가(0143)
-      if ((e.message || '').includes(DUP_MSG)) { setToast(DUP_MSG); setToastKey((k) => k + 1); } else alert(e.message);
+      // 같은 원천 그룹에 같은 이름의 원천(0143), 같은 이름의 원천 그룹(0144)이 있으면 복원 불가
+      const m = DUP_MSGS.find((x) => (e.message || '').includes(x));
+      if (m) { setToast(m); setToastKey((k) => k + 1); } else alert(e.message);
     }
   };
   const purge = async (s) => {

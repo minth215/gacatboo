@@ -160,11 +160,14 @@ export default function SourceEdit({ admin = false }) {
   // 디지털 온누리 그룹이 있으면 카드 원천에 "디지털 온누리 연결" 토글
   const hasOnnuri = tree.some((t) => t.group_type === 'onnuri');
   const DUP_MSG = '동일 그룹에 동일한 이름의 원천이 존재합니다';
+  const DUP_GROUP_MSG = '동일한 이름의 원천 그룹이 존재합니다';
   const showToast = (m) => { setToast(m); setToastKey((k) => k + 1); };
   const save = async () => {
     const name = form.name.trim();
     if (!name) return alert('이름을 입력하세요.');
     // 같은 원천 그룹 안에 같은 이름의 원천은 만들거나 옮길 수 없음(삭제된 원천은 제외, 0143)
+    // 원천 그룹끼리도 같은 이름 금지(0144)
+    if (isGroup && (tree || []).some((t) => t.name === name && t.id !== src?.id)) return showToast(DUP_GROUP_MSG);
     if (!isGroup) {
       const pid = Number(form.parentId || parentId);
       const siblings = tree?.find((t) => t.id === pid)?.children || [];
@@ -265,7 +268,11 @@ export default function SourceEdit({ admin = false }) {
       // 자동 입력이 켜져 있으면 이미 도래한 납부일 기록을 바로 생성
       if (!admin && creditItem && form.autoBill) await db.generateMyCardBills().catch(() => {});
       nav(-1);
-    } catch (e) { if ((e.message || '').includes(DUP_MSG)) showToast(DUP_MSG); else alert(e.message); setBusy(false); }
+    } catch (e) {
+      const m = [DUP_MSG, DUP_GROUP_MSG].find((x) => (e.message || '').includes(x));
+      if (m) showToast(m); else alert(e.message);
+      setBusy(false);
+    }
   };
 
   const selectStyle = { ...fieldStyle, WebkitAppearance: 'none', appearance: 'none', paddingRight: 40, backgroundImage: 'url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2712%27 height=%2712%27 viewBox=%270 0 24 24%27 fill=%27none%27 stroke=%27%23a29ead%27 stroke-width=%272.4%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27%3E%3Cpolyline points=%276 9 12 15 18 9%27/%3E%3C/svg%3E")', backgroundRepeat: 'no-repeat', backgroundPosition: 'right 16px center' };
