@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { db } from '../lib/db.js';
+import { db, flatCategories } from '../lib/db.js';
+import CategoryOptions from '../components/CategoryOptions.jsx';
 import { fmtNum, dotDateWithWeekday } from '../lib/format.js';
 import Spinner from '../components/Spinner.jsx';
 import { cartTotal } from './Cart.jsx';
@@ -32,7 +33,8 @@ export default function CartEdit() {
   const showToast = (m) => { setToast(m); setToastKey((k) => k + 1); };
   useEffect(() => { if (!toast) return undefined; const t = setTimeout(() => setToast(''), 2200); return () => clearTimeout(t); }, [toast, toastKey]);
 
-  useEffect(() => { db.listCategories('expense').then(setCats).catch(() => {}); }, []);
+  // 대분류 + 소분류(0145) 한 줄로(소분류는 대분류의 이모지·색), 셀렉트는 대분류 기준(CategoryOptions)
+  useEffect(() => { db.listCategories('expense').then((t) => setCats(flatCategories(t))).catch(() => {}); }, []);
   useEffect(() => {
     if (!editing) { contentRef.current?.focus({ preventScroll: true }); return; }
     db.getCartItem(Number(id)).then((r) => {
@@ -159,7 +161,7 @@ export default function CartEdit() {
             <select value={catSel} onChange={(e) => set({ categoryId: e.target.value })} style={{ ...rowInputStyle, appearance: 'none', textAlignLast: 'right', fontWeight: catSel ? 600 : 400, color: catSel ? 'var(--k-tx-191722)' : 'var(--k-tx-a29ead)' }}>
               <option value="">선택 안 함</option>
               {catSel === 'KEEP' && <option value="KEEP">{orig?.category_emoji ? `${orig.category_emoji} ` : ''}{orig?.category_name} (기존)</option>}
-              {cats.map((c) => <option key={c.id} value={c.id}>{c.emoji ? `${c.emoji} ` : ''}{c.name}</option>)}
+              <CategoryOptions cats={cats} value={catSel} />
             </select>
           </div>
 

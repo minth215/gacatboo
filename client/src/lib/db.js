@@ -190,8 +190,12 @@ export function categoryTree(rows) {
     })),
   }));
 }
-// 대분류 + 소분류를 한 줄로(이름·id 찾기용)
-export const flatCategories = (tops) => (tops || []).flatMap((t) => [t, ...(t.children || [])]);
+// 대분류 + 소분류를 한 줄로(이름·id 찾기용). 이미 한 줄로 펼친 목록을 다시 넣어도 그대로(중복 없음)
+export const flatCategories = (tops) => {
+  const m = new Map();
+  (tops || []).forEach((t) => { m.set(t.id, t); if (t.parent_id == null) (t.children || []).forEach((c) => m.set(c.id, c)); });
+  return [...m.values()];
+};
 // 소분류로 저장된 기록의 이모지·색 스냅샷 = 대분류
 const subCategorySnapshot = (parent) => ({ category_emoji: parent.emoji || '', category_color: parent.color || tileBg(parent.name) });
 

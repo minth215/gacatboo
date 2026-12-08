@@ -15,6 +15,7 @@ import { saveTxDraft, takeTxDraft } from '../lib/txDraft.js';
 import SwipeRemove from '../components/SwipeRemove.jsx';
 import CalcAmountInput from '../components/CalcAmountInput.jsx';
 import FxAmount from '../components/FxAmount.jsx';
+import CategoryOptions from '../components/CategoryOptions.jsx';
 import { useFavoriteToggle } from '../lib/useFavoriteToggle.js';
 
 // "반복 관리" 메뉴와 동일한 반복 아이콘(채워진 순환 화살표)
@@ -124,7 +125,7 @@ function CategorySelect({ cats, value, onChange, keepLabel, style, placeholder =
     <select ref={selectRef} value={value} onChange={(e) => (e.target.value === EDIT_OPTION ? onEdit?.() : onChange(e.target.value))} style={style}>
       <option value="">{placeholder}</option>
       {value === KEEP && <option value={KEEP}>{keepLabel} (기존)</option>}
-      {cats.map((c) => <option key={c.id} value={c.id}>{c.emoji ? `${c.emoji} ` : ''}{c.name}</option>)}
+      <CategoryOptions cats={cats} value={value} />
       {onEdit && <option value={EDIT_OPTION}>편집</option>}
     </select>
   );
@@ -142,7 +143,7 @@ const matchSourceId = (flat, name) => { const s = flat.find((x) => x.name === na
 export function SettlementTab({ gid, group, members, isOwner, userId, payments, deposits, reloadMembers, loadDep, sub }) {
   const nav = useNavigate();
   const [incomeCats, setIncomeCats] = useState([]);
-  useEffect(() => { db.listCategories('income').then(setIncomeCats).catch(() => {}); }, []);
+  useEffect(() => { db.listCategories('income').then((t) => setIncomeCats(flatCategories(t))).catch(() => {}); }, []);
   // 금액 일괄 수정 모드(우측 하단 편집 버튼). 직접 입력한 금액은 고정(민트)되고, 나머지 멤버가
   // 남은 금액을 똑같이 나눠 가지며(1원 자투리는 짤짤이) 하단 "저장"으로 한 번에 저장한다.
   const [editMode, setEditMode] = useState(false);
@@ -1106,9 +1107,9 @@ export default function SubscriptionGroup({ gid, group, members, isOwner, leader
   // 결제 내역 타일 배경: 결제 행에는 분류 색 스냅샷이 없어서, 보는 사람이 지출 분류 관리에서 지정한 색을 이름으로 찾아 쓴다
   const [payCatColors, setPayCatColors] = useState({});
   useEffect(() => {
-    db.listCategories('expense').then((cs) => {
+    db.listCategories('expense').then((tops) => {
       const map = {};
-      for (const c of cs) if (c.color) map[c.name] = c.color;
+      for (const c of flatCategories(tops)) if (c.color) map[c.name] = c.color; // 소분류는 대분류 색
       setPayCatColors(map);
     }).catch(() => {});
   }, []);
@@ -1262,7 +1263,10 @@ export default function SubscriptionGroup({ gid, group, members, isOwner, leader
 // 그룹 입금 내역 작성/수정 폼. 화면(내용 줄의 ×·자동완성·즐겨찾기·반복, 분류/원천 선택·편집,
 // 상단바 영수증/즐겨찾기/복사, 삭제 버튼 등)은 개인 기록 폼(TransactionForm)과 같은 조각을 쓰고,
 // 저장 방식(총대 수입 + 멤버 지출 동시 기록, 멤버 선택, 회차, 정산 대상 여러 건)만 입금 전용이다.
-export const DepositForm = forwardRef(function DepositForm({ initial, sub, cats, incomeCats = [], sources, members, recentExpenses = [], isOwner, onSave, onSaved, onDelete, topNotice, defaultCategoryName = '구독', showPeriods = true, groupName = '', groupBadge, presetMemberId = null, presetSettleRows = null, favoritePreset = null, autoToast, onScanBusyChange, templateMode = false, periodField = null, submitLabel = null }, ref) {
+export const DepositForm = forwardRef(function DepositForm({ initial, sub, cats: catsIn, incomeCats: incomeCatsIn = [], sources, members, recentExpenses = [], isOwner, onSave, onSaved, onDelete, topNotice, defaultCategoryName = '구독', showPeriods = true, groupName = '', groupBadge, presetMemberId = null, presetSettleRows = null, favoritePreset = null, autoToast, onScanBusyChange, templateMode = false, periodField = null, submitLabel = null }, ref) {
+  // 대분류 + 소분류(0145)를 한 줄로 — 이름·id 찾기와 저장(소분류는 대분류 이모지), 셀렉트는 CategoryOptions 가 대분류 기준으로
+  const cats = flatCategories(catsIn);
+  const incomeCats = flatCategories(incomeCatsIn);
   const editing = !!initial;
   const { user } = useAuth();
   const nav = useNavigate();

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { db, countedRows, isCardBill } from '../lib/db.js';
+import { db, countedRows, isCardBill, flatCategories } from '../lib/db.js';
 import BudgetBar from '../components/BudgetBar.jsx';
 import { effectiveOf } from '../lib/budget.js';
 import { fmtNum, currentMonth, shiftMonth } from '../lib/format.js';
@@ -61,6 +61,10 @@ export default function Cart() {
 
   const load = () => db.listCartItems().then(setRows).catch((e) => { alert(e.message); setRows([]); });
   useEffect(() => { load(); db.listCategories('expense').then(setCats).catch(() => {}); }, []);
+  // 소분류(0145): 색 찾기는 대분류+소분류 한 줄로, 필터는 대분류로 고르면 그 소분류도 함께
+  const flatCats = flatCategories(cats);
+  const topOf = (name) => cats.find((c) => (c.children || []).some((x) => x.name === name))?.name;
+  const catIn = (r) => filterCats.includes(r.category_name) || filterCats.includes(topOf(r.category_name));
 
   const revert = async (r) => {
     if (!confirm('구매 예정 상태로 되돌립니다.')) return;
@@ -74,14 +78,14 @@ export default function Cart() {
   if (!rows) return <Spinner />;
   // 이모지 배경: 분류 관리에서 지정한 색(분류 id, 없으면 이름으로 찾음)
   const tileColorOf = (r) => {
-    const c = cats.find((x) => (r.category_id && x.id === r.category_id)) || cats.find((x) => x.name === r.category_name);
+    const c = flatCats.find((x) => (r.category_id && x.id === r.category_id)) || flatCats.find((x) => x.name === r.category_name);
     return c?.color || (r.category_emoji ? tileBg(r.category_name) : 'var(--k-bg-f2f1f5)');
   };
   // 같은 날짜 안에서는 구매 전 → 구매 완료, 그다음 최근 담은 순
   const order = (a, b) => (!!a.purchased_at - !!b.purchased_at) || b.id - a.id;
   const term = q.trim().toLowerCase();
   const passFilter = (r) => (status === 'all' || (status === 'done' ? !!r.purchased_at : !r.purchased_at))
-    && (!filterCats.length || filterCats.includes(r.category_name));
+    && (!filterCats.length || catIn(r));
   const matches = (r) => !term || [r.content, r.memo, r.category_name, r.link_name, ...(r.items || []).map((it) => it.name)]
     .filter(Boolean).join(' ').toLowerCase().includes(term);
   const shown = rows.filter((r) => passFilter(r) && (!searchOpen || matches(r)));

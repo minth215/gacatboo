@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { db } from '../lib/db.js';
+import { db, flatCategories } from '../lib/db.js';
 import { useAuth } from '../lib/auth.jsx';
 import { fmtNum, dotDate, monthPillLabel } from '../lib/format.js';
 import PageHeader from '../components/PageHeader.jsx';
@@ -48,8 +48,9 @@ export default function MemberDetail() {
   }, [loadGroup, gid]);
   useEffect(() => { loadDeps(); }, [loadDeps]);
   useEffect(() => {
-    db.listCategories('income').then(setIncomeCats).catch(() => {});
-    db.listCategories('expense').then(setExpenseCats).catch(() => {});
+    // 소분류(0145)도 이름으로 찾도록 한 줄로(소분류는 대분류 색)
+    db.listCategories('income').then((t) => setIncomeCats(flatCategories(t))).catch(() => {});
+    db.listCategories('expense').then((t) => setExpenseCats(flatCategories(t))).catch(() => {});
   }, []);
 
   if (!group || !member) return <Spinner />;

@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import RecurringFilterSheet, { RECURRING_FILTER_DEFAULT } from '../components/RecurringFilterSheet.jsx';
 import { useNavigate } from 'react-router-dom';
-import { db } from '../lib/db.js';
+import { db, flatCategories } from '../lib/db.js';
 import { useAuth } from '../lib/auth.jsx';
 import { fmtNum, fmtForeign, dotDate } from '../lib/format.js';
 import { describeRule, periodDetailLabel, BUSINESS_DAY_LABELS, RECURRENCE_PRESETS, WEEKDAY_LABELS, resolveRecurrence } from '../lib/recurrence.js';
@@ -144,7 +144,7 @@ export default function RecurringManage() {
 
   const load = useCallback(() => db.listRecurringRules().then(setRules).catch((e) => alert(e.message)), []);
   const [cats, setCats] = useState([]); // 내 수입/지출 분류(이모지 배경색)
-  useEffect(() => { db.listCategories().then(setCats).catch(() => {}); }, []);
+  useEffect(() => { db.listCategories().then((t) => setCats(flatCategories(t))).catch(() => {}); }, []); // 소분류는 대분류 색
   useEffect(() => { load(); }, [load]);
 
   const del = async (r) => {
