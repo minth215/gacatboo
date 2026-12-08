@@ -319,13 +319,9 @@ export const db = {
     const { error } = await supabase.rpc('restore_source', { p_id: id });
     if (error) throw new Error(error.message);
   },
-  // 새 원천 추가 시 같은 이름의 삭제된 원천(원천 그룹은 그룹끼리, 원천은 원천끼리)
-  async findDeletedSourceByName(name, isGroup) {
-    let q = supabase.from('sources').select('id, name, parent_id, deleted_at').eq('name', name).not('deleted_at', 'is', null)
-      .order('deleted_at', { ascending: false }).limit(1);
-    q = isGroup ? q.is('parent_id', null) : q.not('parent_id', 'is', null);
-    const { data } = await q;
-    return data?.[0] || null;
+  // 완전 삭제(삭제된 원천 페이지): 행 자체를 지움(원천 그룹이면 그 아래 원천도). 기록의 원천 연결은 비워짐
+  async purgeSource(id) {
+    return unwrap(await supabase.from('sources').delete().eq('id', id).not('deleted_at', 'is', null));
   },
   // 온누리 가맹점 결제(0086·0087): 차감할 디지털 온누리 원천(첫 세부 항목)만 지정.
   // 차감액은 저장 시점이 아니라 차감 시점(기록 날짜순) 잔액으로 서버가 계산(my_onnuri_deductions).
