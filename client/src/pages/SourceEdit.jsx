@@ -575,6 +575,7 @@ export default function SourceEdit({ admin = false }) {
           <ConfirmModal
             message="동일한 이름의 삭제된 원천이 존재합니다. 복원하시겠습니까?"
             yesLabel="복원" noLabel="새로 생성"
+            messageStyle={{ fontWeight: 500, margin: '4px 2px 12px' }}
             onYes={restoreDup}
             onNo={() => { setDupDeleted(null); save(true); }}
             onCancel={() => setDupDeleted(null)}
