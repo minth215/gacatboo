@@ -173,7 +173,21 @@ export default function Ledger() {
     } catch (e) { alert(e.message); }
   };
   const applyBulkEdit = async (patch) => {
-    await db.bulkUpdateTransactions([...selectedIds], patch);
+    const ids = [...selectedIds];
+    const rowOf = (sid) => txs.find((x) => x.id === sid) || sResults.find((x) => x.id === sid);
+    // 이체 → 수입: 원천은 입금 원천(입금 화폐·금액이 있으면 그 금액으로). 이체 → 지출: 출금 원천 그대로
+    const toIncome = patch.type === 'income' ? ids.filter((sid) => rowOf(sid)?.type === 'transfer') : [];
+    const rest = ids.filter((sid) => !toIncome.includes(sid));
+    if (rest.length) await db.bulkUpdateTransactions(rest, patch);
+    for (const sid of toIncome) {
+      const t = rowOf(sid);
+      const cur = t.to_currency && t.to_currency !== 'KRW' && t.to_amount != null ? t.to_currency : '';
+      await db.bulkUpdateTransactions([sid], {
+        ...patch, source_id: t.to_source_id ?? null, source_name: t.to_source_name || '',
+        input_currency: cur, input_amount: cur ? Number(t.to_amount) : null,
+        fx_rate: cur && Number(t.to_amount) ? Math.round((Number(t.amount) / Number(t.to_amount)) * 10000) / 10000 : null,
+      });
+    }
     setBulkEditField(null);
     exitSelection();
     load();

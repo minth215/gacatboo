@@ -48,12 +48,14 @@ export default function BulkEditModal({ field, count, selectedTypes = [], onClos
       if (!categoryId) return setError('분류를 선택하세요.');
       const c = categories.find((x) => String(x.id) === categoryId && x.type === catTab);
       if (!c) return setError('분류를 선택하세요.');
+      // 수입/지출 기록은 이체로 바꿀 수 없음(출금 또는 입금 원천이 비게 됨)
+      if (catTab === 'transfer' && selectedTypes.some((t) => t !== 'transfer')) return setError('수입/지출 기록은 이체로 변경할 수 없습니다.');
       // 유형이 바뀌는 기록이 있으면 한 번 더 확인(예: "수입 기록 1 건, 이체 기록 1 건이 포함되어 있습니다.")
       const others = TYPE_TABS.map(([t, label]) => [label, selectedTypes.filter((x) => x === t && t !== catTab).length]).filter(([, n]) => n > 0);
       if (others.length && !window.confirm(`${others.map(([label, n]) => `${label} 기록 ${n} 건`).join(', ')}이 포함되어 있습니다. 일괄 변경하시겠습니까?`)) return;
       patch = {
         type: catTab, category_id: c.id, category_name: c.name, category_emoji: c.emoji || '', category_color: c.color || '',
-        // 이체가 수입/지출로 바뀌면 입금 쪽 정보는 비움
+        // 이체가 수입/지출로 바뀌면 입금 쪽 정보는 비움(원천은 화면 쪽에서 기록마다: 수입=입금 원천, 지출=출금 원천)
         ...(catTab !== 'transfer' ? { to_source_id: null, to_source_name: '', to_amount: null, to_currency: null } : {}),
       };
     } else if (field === 'source') {
