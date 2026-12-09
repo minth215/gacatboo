@@ -2164,13 +2164,18 @@ export const db = {
     // 대분류 먼저, 소분류(0145)는 대분류 id 를 새 id 로 바꿔서(내보내기 형식: 대분류.children, 또는 parent_id 가 있는 행)
     const subRows = [...catRows.flatMap((c) => (c.children || []).map((x) => ({ ...x, parent_id: c.id }))), ...catRows.filter((c) => c.parent_id != null)];
     const topRows = catRows.filter((c) => c.parent_id == null);
+    // 이미 같은 이름(같은 유형 대분류 / 같은 대분류 아래 소분류)이 있으면 새로 만들지 않고 그 분류에 연결(0147 이름 중복 금지)
+    const existingCats = unwrap(await supabase.from('categories').select('id, type, name, parent_id'));
     for (const c of topRows) {
-      const row = unwrap(await supabase.from('categories').insert({ user_id: userId, type: c.type, name: c.name, emoji: c.emoji || '', color: c.color || '', sort_order: c.sort_order ?? 0 }).select().single());
+      const hit = existingCats.find((x) => x.parent_id == null && x.type === c.type && x.name === c.name);
+      const row = hit || unwrap(await supabase.from('categories').insert({ user_id: userId, type: c.type, name: c.name, emoji: c.emoji || '', color: c.color || '', sort_order: c.sort_order ?? 0 }).select().single());
       categoryIdMap[c.id] = row.id;
     }
     for (const c of subRows) {
-      if (!categoryIdMap[c.parent_id]) continue;
-      const row = unwrap(await supabase.from('categories').insert({ user_id: userId, type: c.type, name: c.name, emoji: '', color: '', sort_order: c.sort_order ?? 0, parent_id: categoryIdMap[c.parent_id] }).select().single());
+      const pid = categoryIdMap[c.parent_id];
+      if (!pid) continue;
+      const hit = existingCats.find((x) => x.parent_id === pid && x.name === c.name);
+      const row = hit || unwrap(await supabase.from('categories').insert({ user_id: userId, type: c.type, name: c.name, emoji: '', color: '', sort_order: c.sort_order ?? 0, parent_id: pid }).select().single());
       categoryIdMap[c.id] = row.id;
     }
     if (catRows.length) summary.categories = topRows.length + subRows.length;

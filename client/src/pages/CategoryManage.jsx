@@ -12,6 +12,8 @@ export const PALETTE = ['#FFE9EF', '#FDF1E2', '#E6F0F9', '#EEECFC', '#DFFAF5', '
 // 수입 "정산"은 정산 로직이 이름으로 찾는 분류라 항상 고정
 export const IS_SETTLE = (c, type) => (c.type || type) === 'income' && c.name === '정산';
 // 고정 항목(0079 locked): 삭제·이름 변경 불가. 관리자는 분류 기본값 관리에서 토글로 지정.
+export const DUP_MSGS = ['동일한 이름의 분류가 존재합니다', '동일한 이름의 소분류가 존재합니다'];
+export const dupMsgOf = (e) => DUP_MSGS.find((m) => (e?.message || '').includes(m));
 export const LOCKED = (c, type) => !!c.locked || IS_SETTLE(c, type);
 
 // admin=true: 관리자 > 기타 관리 > 분류 기본값 관리(새 가입자에게 만들어 줄 분류). 수입/지출 탭으로 전환.
@@ -69,6 +71,8 @@ export default function CategoryManage({ admin = false }) {
   const save = async () => {
     const name = editor.name.trim();
     if (!name) return closeModal();
+    // 같은 유형(수입/지출/이체) 안에 같은 이름의 분류는 만들 수 없음(0147)
+    if (categories.some((c) => c.name === name && c.id !== editor.id)) return showToast(DUP_MSGS[0]);
     try {
       if (editor.id) {
         await api.update(editor.id, {
@@ -77,7 +81,7 @@ export default function CategoryManage({ admin = false }) {
         });
       } else await api.add(type, name, editor.emoji, editor.color, admin && !!editor.locked);
       closeModal(); load();
-    } catch (e) { alert(e.message); }
+    } catch (e) { const m = dupMsgOf(e); if (m) showToast(m); else alert(e.message); }
   };
   const del = async (c) => {
     if (!confirm(`'${c.name}'${c.children?.length ? ' 및 소분류' : ''} 분류를 삭제할까요?`)) return;
@@ -153,7 +157,7 @@ export default function CategoryManage({ admin = false }) {
         </div>
       )}
 
-      {toast && <div key={toastKey} className="settle-toast">{toast}</div>}
+      {toast && <div key={toastKey} className="settle-toast" style={{ zIndex: 70 }}>{toast}</div>}
 
       {editor && (
         <div className="catmodal-overlay" onClick={closeModal}>

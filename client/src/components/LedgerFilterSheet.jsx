@@ -27,7 +27,7 @@ const ChevDown = () => <svg width="13" style={{ flex: "none" }} viewBox="0 0 24 
 const ChevRight = () => <svg width="13" style={{ flex: "none" }} viewBox="0 0 24 24" fill="none" stroke="#8b8798" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 6 15 12 9 18" /></svg>;
 
 export default function LedgerFilterSheet({
-  categories, // [{ name, emoji, items: [소분류 이름] }]
+  categories, // [{ key: 분류 id, name, emoji, items: [{ key: 소분류 id, label }] }]
   sourceGroups, // [{ name, items: [name] }]
   filterType, setFilterType, filterCats, setFilterCats, filterSrcs, setFilterSrcs,
   onClose,
@@ -49,47 +49,45 @@ export default function LedgerFilterSheet({
     if (key === 'all' && expanded === 'cat') setExpanded(null);
   };
 
-  // 라벨 옆 요약은 고른 순서가 아니라 목록(분류/원천 관리) 순서대로
-  const catOrder = categories.flatMap((c) => [c.name, ...(c.items || [])]);
-  const srcOrder = sourceGroups.flatMap((g) => (g.items.length ? g.items : [g.name]));
-  const inOrder = (selected, order) => [...selected].sort((a, b) => {
-    const ia = order.indexOf(a), ib = order.indexOf(b);
-    return (ia === -1 ? Infinity : ia) - (ib === -1 ? Infinity : ib);
+  // 상위-하위 목록을 { key, label, emoji, items: [{ key, label }] } 로 맞춤.
+  // 분류(0145)는 분류 id 로 고르고(이름이 같은 다른 분류·소분류는 따로), 원천은 예전처럼 이름으로.
+  const norm = (g) => ({
+    key: g.key ?? g.name, label: g.name, emoji: g.emoji || '',
+    items: (g.items || []).map((it) => (typeof it === 'object' ? it : { key: it, label: it })),
   });
-  // 분류: 소분류가 모두 선택된 대분류는 대분류 이름으로 묶어 표기
-  const catSummary = filterCats.length === 0 ? '전체' : categories.flatMap((g) => {
-    const items = g.items || [];
-    if (!items.length) return filterCats.includes(g.name) ? [g.name] : [];
-    if (items.every((it) => filterCats.includes(it))) return [g.name];
-    return items.filter((it) => filterCats.includes(it));
-  }).concat(inOrder(filterCats.filter((n) => !catOrder.includes(n)), catOrder)).join(', ');
-  // 원천: 상위 항목의 하위가 모두 선택돼 있으면 하위 이름들 대신 상위 이름(카드, 은행 등)으로 묶어 표기
-  const srcSummary = filterSrcs.length === 0 ? '전체' : sourceGroups.flatMap((g) => {
-    if (!g.items.length) return filterSrcs.includes(g.name) ? [g.name] : [];
-    if (g.items.every((it) => filterSrcs.includes(it))) return [g.name];
-    return g.items.filter((it) => filterSrcs.includes(it));
-  }).concat(filterSrcs.filter((n) => !srcOrder.includes(n))).join(', ');
+  const catGroups = categories.map(norm);
+  const srcGroups = sourceGroups.map(norm);
 
-  // 체크 목록(상위-하위): 상위를 누르면 하위 전체 선택/해제. withParent: 상위 이름도 함께 선택값에 넣음
+  // 라벨 옆 요약(목록 순서): 하위가 모두 선택된 상위는 상위 이름으로 묶어 표기
+  const summaryOf = (groups, selected) => (selected.length === 0 ? '전체' : groups.flatMap((g) => {
+    if (!g.items.length) return selected.includes(g.key) ? [g.label] : [];
+    if (g.items.every((it) => selected.includes(it.key))) return [g.label];
+    return g.items.filter((it) => selected.includes(it.key)).map((it) => it.label);
+  }).join(', ') || '전체');
+  const catSummary = summaryOf(catGroups, filterCats);
+  const srcSummary = summaryOf(srcGroups, filterSrcs);
+
+  // 체크 목록(상위-하위): 상위를 누르면 하위 전체 선택/해제. withParent: 상위도 함께 선택값에 넣음
   // (분류: 소분류가 생기기 전에 대분류로 저장된 기록도 걸리도록)
   const treeRows = (groups, selected, setSelected, withParent = false) => {
     const rows = [{ key: '전체', label: '전체', indent: false, bold: true, checked: selected.length === 0, onClick: () => setSelected([]) }];
     groups.forEach((g) => {
-      const items = g.items || [];
-      if (items.length === 0) {
-        rows.push({ key: g.name, label: g.emoji ? `${g.emoji} ${g.name}` : g.name, indent: false, bold: false, checked: selected.includes(g.name), onClick: () => setSelected((x) => toggleIn(x, g.name)) });
+      const label = g.emoji ? `${g.emoji} ${g.label}` : g.label;
+      if (g.items.length === 0) {
+        rows.push({ key: `g:${g.key}`, label, indent: false, bold: false, checked: selected.includes(g.key), onClick: () => setSelected((x) => toggleIn(x, g.key)) });
       } else {
-        const allChecked = items.every((it) => selected.includes(it));
-        const all = withParent ? [g.name, ...items] : items;
+        const keys = g.items.map((it) => it.key);
+        const allChecked = keys.every((k) => selected.includes(k));
+        const all = withParent ? [g.key, ...keys] : keys;
         rows.push({
-          key: g.name, label: g.emoji ? `${g.emoji} ${g.name}` : g.name, indent: false, bold: true, checked: allChecked,
+          key: `g:${g.key}`, label, indent: false, bold: true, checked: allChecked,
           onClick: () => setSelected((x) => (allChecked ? x.filter((n) => !all.includes(n)) : [...new Set([...x, ...all])])),
         });
-        items.forEach((it) => {
+        g.items.forEach((it) => {
           rows.push({
-            key: `${g.name}/${it}`, label: it, indent: true, bold: false, checked: selected.includes(it),
-            // 하위를 하나라도 빼면 상위 이름도 선택에서 뺌
-            onClick: () => setSelected((x) => (x.includes(it) ? x.filter((n) => n !== it && !(withParent && n === g.name)) : [...x, it])),
+            key: `i:${g.key}/${it.key}`, label: it.label, indent: true, bold: false, checked: selected.includes(it.key),
+            // 하위를 하나라도 빼면 상위도 선택에서 뺌
+            onClick: () => setSelected((x) => (x.includes(it.key) ? x.filter((n) => n !== it.key && !(withParent && n === g.key)) : [...x, it.key])),
           });
         });
       }
@@ -103,8 +101,8 @@ export default function LedgerFilterSheet({
       fontWeight: r.bold ? 700 : 500,
     }));
   };
-  const srcRows = treeRows(sourceGroups, filterSrcs, setFilterSrcs);
-  const catRows = treeRows(categories, filterCats, setFilterCats, true);
+  const srcRows = treeRows(srcGroups, filterSrcs, setFilterSrcs);
+  const catRows = treeRows(catGroups, filterCats, setFilterCats, true);
   const checkRows = (rows) => (
     <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', flex: '0 1 auto', minHeight: 0, overflowY: 'auto' }}>
       {rows.map((r) => (

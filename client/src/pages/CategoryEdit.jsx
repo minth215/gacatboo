@@ -6,7 +6,7 @@ import { useDragReorder } from '../lib/useDragReorder.js';
 import PageHeader from '../components/PageHeader.jsx';
 import Spinner from '../components/Spinner.jsx';
 import { tileBg, DayCardRow } from '../components/TransactionList.jsx';
-import { CategoryFields, IS_SETTLE, LOCKED } from './CategoryManage.jsx';
+import { CategoryFields, IS_SETTLE, LOCKED, DUP_MSGS, dupMsgOf } from './CategoryManage.jsx';
 
 // 분류 수정 페이지(0145): 위쪽은 예전 수정 모달과 같은 분류 설정, 아래는 소분류 목록(추가·수정·삭제·순서)
 //   · /settings/categories/:type/:id, 관리자 분류 기본값은 /admin/defaults/categories/:type/:id (admin)
@@ -65,12 +65,17 @@ export default function CategoryEdit({ admin = false }) {
     if (busy) return;
     setBusy(true);
     try {
+      // 같은 유형 안에 같은 이름의 분류는 안 됨(0147)
+      if (!nameDisabled && name !== cat.name) {
+        const tops = await api.list(type);
+        if (tops.some((c) => c.name === name && c.id !== cat.id)) { showToast(DUP_MSGS[0]); setBusy(false); return; }
+      }
       await api.update(editor.id, {
         ...(nameDisabled ? {} : { name }), emoji: editor.emoji, color: editor.color,
         ...(admin ? { locked: editor.settle || !!editor.locked } : {}),
       });
       nav(-1);
-    } catch (e) { alert(e.message); setBusy(false); }
+    } catch (e) { const m = dupMsgOf(e); if (m) showToast(m); else alert(e.message); setBusy(false); }
   };
 
   const saveSub = async () => {
@@ -82,7 +87,7 @@ export default function CategoryEdit({ admin = false }) {
       else await api.addSub(name, cat.id);
       setSubEditor(null);
       load();
-    } catch (e) { alert(e.message); }
+    } catch (e) { const m = dupMsgOf(e); if (m) showToast(m); else alert(e.message); }
   };
   const delSub = async (x) => {
     if (!confirm(`'${x.name}' 소분류를 삭제할까요?`)) return;
@@ -141,7 +146,7 @@ export default function CategoryEdit({ admin = false }) {
         </>
       )}
 
-      {toast && <div key={toastKey} className="settle-toast">{toast}</div>}
+      {toast && <div key={toastKey} className="settle-toast" style={{ zIndex: 70 }}>{toast}</div>}
 
       {subEditor && (
         <div className="catmodal-overlay" onClick={() => setSubEditor(null)}>
