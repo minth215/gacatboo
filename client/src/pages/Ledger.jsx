@@ -318,7 +318,13 @@ export default function Ledger() {
   
   // 검색창 열기: 탭한 순간 바로 포커스(모바일 키보드가 뜨도록) + 펼침 애니메이션 후 한 번 더
   const openSearch = () => { setSearchOpen(true); setSubmittedQ(null); setSResults([]); searchRef.current?.focus(); setTimeout(() => searchRef.current?.focus(), 260); };
-  const closeSearch = () => { setSearchOpen(false); setShowSearchFilter(false); setQ(''); setSubmittedQ(null); setSResults([]); };
+  // 검색창 X: 검색 모드를 끄면서 검색 필터(기간·유형·분류·원천)도 처음 상태로 — 다시 열면 필터 해제 상태
+  const closeSearch = () => {
+    setSearchOpen(false); setShowSearchFilter(false); setQ(''); setSubmittedQ(null); setSResults([]);
+    setSPeriod('all'); setSFrom(shiftDate(today(), -6)); setSTo(today());
+    setSWeek(weekStartOf(today())); setSMonth(currentMonth()); setSYear(currentYear());
+    setSType('all'); setSCat([]); setSSrc([]);
+  };
   const onSearchIcon = () => { if (searchOpen) searchRef.current?.focus(); else openSearch(); };
   const onFilterClick = () => { if (searchOpen) setShowSearchFilter((v) => !v); else setShowFilter((v) => !v); };
 
