@@ -28,7 +28,7 @@ export default function CategoryEdit({ admin = false }) {
     remove: (cid) => db.deleteCategory(cid),
     reorder: (ids) => db.reorderCategories(ids),
   };
-  const kind = type === 'income' ? '수입' : '지출';
+  const kind = { income: '수입', expense: '지출', transfer: '이체' }[type] || '';
   const [cat, setCat] = useState(undefined); // undefined=불러오는 중, null=없음
   const [editor, setEditor] = useState(null);
   const [subs, setSubs] = useState([]);

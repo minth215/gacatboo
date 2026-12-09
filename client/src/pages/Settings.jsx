@@ -67,15 +67,14 @@ export default function Settings() {
       items: [
         { label: '가계부 커스터마이즈', desc: '가계부·그룹·통계 탭의 기본 상태 설정', bg: '#f4f0fb', icon: '🎛️', to: '/settings/customize' },
         { label: '반복 관리', desc: '정기적으로 반복되는 내역 관리', bg: '#eef1fb', icon: <RepeatIcon />, to: '/settings/recurring' },
-        { label: '친구 관리', desc: '자주 정산하는 친구 등록 및 친구 그룹 관리', bg: '#fff1e6', icon: '🗂️', to: '/settings/friends' },
+        { label: '친구 관리', desc: '자주 정산하는 친구 등록 및 친구 그룹 관리', bg: '#fde8ee', icon: '💕', to: '/settings/friends' },
       ],
     },
     {
       label: '분류/원천',
       items: [
-        { label: '수입 분류 관리', desc: '월급·부수입·용돈 등 수입 분류 관리', bg: '#e8f6ee', icon: '💵', to: '/settings/categories/income' },
-        { label: '지출 분류 관리', desc: '식당·교통·쇼핑 등 지출 분류 관리', bg: '#fde8ee', icon: '🧾', to: '/settings/categories/expense' },
-        { label: '예산 관리', desc: '수입·지출 분류별 예산 설정', bg: '#fff1e6', icon: '📊', to: '/settings/budget' },
+        { label: '분류 관리', desc: '수입·지출·이체 분류 관리', bg: '#fff1e6', icon: '🗂️', to: '/settings/categories' },
+        { label: '예산 관리', desc: '수입·지출 분류별 예산 설정', bg: '#e8f6ee', icon: '📊', to: '/settings/budget' },
         { label: '원천 관리', desc: '현금·은행·카드 등 원천 자산 관리', bg: '#eef1fb', icon: '🏦', to: '/settings/sources' },
         { label: '카드 실적 관리', desc: '카드별 실적 구간에 따른 혜택 관리', bg: '#f4f0fb', icon: '💳', to: '/settings/card-benefits' },
       ],

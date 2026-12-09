@@ -1154,9 +1154,7 @@ const TransactionForm = forwardRef(function TransactionForm({
   // 지금 폼의 분류/원천 해석 결과(submit() 의 계산과 동일한 방식) — 즐겨찾기 저장·비교에 공용으로 씀
   const resolvedCategorySource = useMemo(() => {
     let category_id = null, category_name = '', category_emoji = '', category_color = '';
-    if (isTransfer) {
-      category_name = '이체';
-    } else if (categoryId === SNAP) {
+    if (categoryId === SNAP) {
       category_name = initial?.category_name || '';
       category_emoji = initial?.category_emoji || '';
       category_color = initial?.category_color || '';
@@ -1164,6 +1162,8 @@ const TransactionForm = forwardRef(function TransactionForm({
       const c = categories.find((x) => String(x.id) === String(categoryId));
       if (c) { category_id = Number(c.id); category_name = c.name; category_emoji = c.emoji || ''; category_color = c.color || ''; }
     }
+    // 이체: 이체 분류(0146)를 고르지 않았으면(이체 분류가 없을 때) 예전처럼 "이체"
+    if (isTransfer && !category_name) category_name = '이체';
     let source_id = null, source_name = '', to_source_id = null, to_source_name = '';
     if (isTransfer) {
       source_id = items[0]?.fromSourceId ? Number(items[0].fromSourceId) : null;
@@ -1219,7 +1219,8 @@ const TransactionForm = forwardRef(function TransactionForm({
       return;
     }
     // 공금 이체: 다른 멤버의 기록(총무 대신 입력)은 분류·원천 없음(그 멤버의 송금 수단으로 연결)
-    if (!isTransfer && !poolOther && !categoryId) return promptRequiredSelect(categorySelectRef, '분류를 선택해 주세요');
+    // 분류 필수(이체는 이체 분류가 하나라도 있을 때만)
+    if (!poolOther && !categoryId && (!isTransfer || catOptions.length > 0)) return promptRequiredSelect(categorySelectRef, '분류를 선택해 주세요');
     if (!isTransfer && !poolOther && !fixedSourceName && !sourceId && !payerIsOther) return promptRequiredSelect(sourceSelectRef, '원천을 선택해 주세요');
     if (isTransfer && !items[0]?.fromSourceId) return promptRequiredSelect('transfer-from-source-select', '출금 수단을 선택해 주세요');
     if (isTransfer && !items[0]?.toSourceId) return promptRequiredSelect('transfer-to-source-select', '입금 수단을 선택해 주세요');
@@ -1235,11 +1236,9 @@ const TransactionForm = forwardRef(function TransactionForm({
     if (showMemberSplit && !aggregateSplit.length) return setError('정산에 참여할 멤버를 1명 이상 선택하세요.');
     setBusy(true);
 
-    // 분류 결정 (SNAP=기존 스냅샷 유지 / 실제 선택 / 선택 안 함). 이체는 분류 선택이 없고 항상 "이체"로 고정.
+    // 분류 결정 (SNAP=기존 스냅샷 유지 / 실제 선택 / 선택 안 함). 이체는 이체 분류(0146)가 없으면 "이체".
     let category_id = null, category_name = '', category_emoji = '', category_color = '';
-    if (isTransfer) {
-      category_name = '이체';
-    } else if (categoryId === SNAP) {
+    if (categoryId === SNAP) {
       category_name = initial?.category_name || '';
       category_emoji = initial?.category_emoji || '';
       category_color = initial?.category_color || '';
@@ -1247,6 +1246,8 @@ const TransactionForm = forwardRef(function TransactionForm({
       const c = categories.find((x) => String(x.id) === String(categoryId));
       if (c) { category_id = Number(c.id); category_name = c.name; category_emoji = c.emoji || ''; category_color = c.color || ''; }
     }
+    // 이체: 이체 분류(0146)를 고르지 않았으면(이체 분류가 없을 때) 예전처럼 "이체"
+    if (isTransfer && !category_name) category_name = '이체';
 
     // 원천 결정 (source_name 은 명시 전달 → db 가 그대로 사용). 이체는 항목 행의 출금/입금 선택이 곧 원천.
     // fixedSourceName 지정 시(예: 공금 그룹 사용 내역) 원천 선택 자체를 숨기고 그 값으로 고정.
@@ -1584,20 +1585,20 @@ const TransactionForm = forwardRef(function TransactionForm({
           </div>
         )}
 
-        {!isTransfer && readOnly && !poolOther && (
+        {readOnly && !poolOther && (
           // 조회 전용: 기록에 저장된(총무/총대가 정한) 분류 그대로
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '6px 0' }}>
             <span style={rowLabelStyle}>분류</span>
             <span style={{ ...rowInputStyle }}>{initial?.category_emoji ? `${initial.category_emoji} ` : ''}{initial?.category_name || '—'}</span>
           </div>
         )}
-        {!isTransfer && !readOnly && !poolOther && (
+        {!readOnly && !poolOther && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '6px 0' }}>
             <span style={rowLabelStyle}>분류</span>
             <select
               ref={categorySelectRef} value={categoryId}
               onChange={(e) => {
-                if (e.target.value === '__edit__') { saveDraftAndGo(`/settings/categories/${type === 'income' ? 'income' : 'expense'}`); return; }
+                if (e.target.value === '__edit__') { saveDraftAndGo(`/settings/categories/${type}`); return; }
                 setCategoryId(e.target.value);
               }}
               style={{ ...rowInputStyle, appearance: 'none', textAlignLast: 'right', fontWeight: categoryId ? 600 : 400, color: categoryId ? 'var(--k-tx-191722)' : 'var(--k-tx-a29ead)' }}

@@ -21,7 +21,10 @@ export default function CategoryManage({ admin = false }) {
   // 관리자 수입/지출 탭: 수정 페이지에 다녀와도 유지
   const [adminType, setAdminTypeState] = useState(() => { try { return sessionStorage.getItem('gacatboo.adminCatType') || 'expense'; } catch { return 'expense'; } });
   const setAdminType = (t) => { setAdminTypeState(t); try { sessionStorage.setItem('gacatboo.adminCatType', t); } catch { /* 무시 */ } };
-  const type = admin ? adminType : params.type;
+  // 사용자: 분류 관리 한 페이지에서 수입/지출/이체 탭(기본 지출, 주소의 :type 으로 탭 유지)
+  const type = admin ? adminType : (params.type || 'expense');
+  const setUserType = (t) => nav(`/settings/categories/${t}`, { replace: true });
+  const setTab = admin ? setAdminType : setUserType;
   const { user } = useAuth();
   const api = admin ? {
     list: (t) => db.listDefaultCategories(t),
@@ -44,8 +47,8 @@ export default function CategoryManage({ admin = false }) {
   const showToast = (m) => { setToast(m); setToastKey((k) => k + 1); setOpenId(null); };
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 2000); return () => clearTimeout(t); }, [toast, toastKey]);
 
-  const kind = type === 'income' ? '수입' : '지출';
-  const valid = type === 'income' || type === 'expense';
+  const kind = { income: '수입', expense: '지출', transfer: '이체' }[type];
+  const valid = type === 'income' || type === 'expense' || type === 'transfer';
 
   const load = useCallback(() => {
     if (!valid) return;
@@ -89,17 +92,17 @@ export default function CategoryManage({ admin = false }) {
 
   return (
     <div style={{ padding: '44px 0 12px' }}>
-      <PageHeader title={admin ? '분류 기본값 관리' : `${kind} 분류 관리`} flat right={
+      <PageHeader title={admin ? '분류 기본값 관리' : '분류 관리'} flat right={
         <button className="tb-icon-btn" onClick={openAdd} aria-label="추가">
           <svg width="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
         </button>
       } />
 
-      {admin && (
-        // 수입/지출 탭
-        <div style={{ marginTop: 8, display: 'flex', background: 'var(--k-bg-f4f2f0)', borderRadius: 999, padding: 4 }}>
-          {[['income', '수입'], ['expense', '지출']].map(([t, label]) => (
-            <button key={t} type="button" onClick={() => setAdminType(t)} style={{
+      {(
+        // 수입/지출/이체 탭
+        <div style={{ marginTop: 8, marginBottom: 12, display: 'flex', background: 'var(--k-bg-f4f2f0)', borderRadius: 999, padding: 4 }}>
+          {[['income', '수입'], ['expense', '지출'], ['transfer', '이체']].map(([t, label]) => (
+            <button key={t} type="button" onClick={() => setTab(t)} style={{
               flex: 1, border: 'none', borderRadius: 999, padding: '11px 0', fontFamily: 'inherit', fontSize: 13.25, fontWeight: 700, cursor: 'pointer',
               background: type === t ? 'var(--k-bg-fff)' : 'transparent', color: type === t ? 'var(--k-tx-191722)' : 'var(--k-tx-8b8798)',
             }}>{label}</button>

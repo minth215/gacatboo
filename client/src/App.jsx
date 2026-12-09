@@ -105,6 +105,7 @@ export default function App() {
         <Route path="/settings/friends" element={<FriendManage />} />
         <Route path="/settings/friends/add" element={<FriendAdd />} />
         <Route path="/settings/friends/:id/edit" element={<FriendEdit />} />
+        <Route path="/settings/categories" element={<CategoryManage />} />
         <Route path="/settings/categories/:type" element={<CategoryManage />} />
         <Route path="/settings/categories/:type/:id" element={<CategoryEdit key={location.pathname} />} />
         <Route path="/settings/budget" element={<BudgetManage />} />

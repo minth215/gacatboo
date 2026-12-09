@@ -20,6 +20,7 @@ const SCOPES = [
   { key: 'friends', label: '친구 관리', desc: '친구 분류 및 등록된 친구 목록' },
   { key: 'incomeCategories', label: '수입 분류', desc: '수입 분류 목록' },
   { key: 'expenseCategories', label: '지출 분류', desc: '지출 분류 목록' },
+  { key: 'transferCategories', label: '이체 분류', desc: '이체 분류 목록' },
   { key: 'budgets', label: '예산 관리', desc: '분류별 예산 설정' },
   { key: 'sources', label: '원천 관리', desc: '현금·은행·카드 등 원천 자산' },
   { key: 'cardBenefits', label: '카드 실적 관리', desc: '카드별 실적 구간 혜택 설정' },
@@ -51,6 +52,7 @@ export default function SettingsExport() {
       }
       if (scopes.incomeCategories) data.income_categories = await db.listCategories('income');
       if (scopes.expenseCategories) data.expense_categories = await db.listCategories('expense');
+      if (scopes.transferCategories) data.transfer_categories = await db.listCategories('transfer');
       if (scopes.budgets) data.category_budgets = await db.listAllCategoryBudgets();
       if (scopes.sources) data.sources = (await db.listSources()).flat;
       if (scopes.cardBenefits) data.card_benefit_tiers = await db.listCardBenefits();

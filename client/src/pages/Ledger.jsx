@@ -235,7 +235,7 @@ export default function Ledger() {
   const categoriesFor = useCallback((t) => {
     const seen = new Set();
     return catList
-      .filter((c) => (t === 'income' || t === 'expense') ? c.type === t : true)
+      .filter((c) => (t === 'income' || t === 'expense' || t === 'transfer') ? c.type === t : true)
       .filter((c) => c.name && !seen.has(c.name) && seen.add(c.name))
       // items: 소분류 이름(0145) — 필터에서 원천 그룹-원천처럼 체크
       .map((c) => ({ name: c.name, emoji: c.emoji || '', items: (c.children || []).map((x) => x.name) }));

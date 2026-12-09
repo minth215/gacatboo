@@ -2160,7 +2160,7 @@ export const db = {
 
     // 2) 수입/지출 분류
     const categoryIdMap = {};
-    const catRows = [...(data.income_categories || []), ...(data.expense_categories || [])];
+    const catRows = [...(data.income_categories || []), ...(data.expense_categories || []), ...(data.transfer_categories || [])];
     // 대분류 먼저, 소분류(0145)는 대분류 id 를 새 id 로 바꿔서(내보내기 형식: 대분류.children, 또는 parent_id 가 있는 행)
     const subRows = [...catRows.flatMap((c) => (c.children || []).map((x) => ({ ...x, parent_id: c.id }))), ...catRows.filter((c) => c.parent_id != null)];
     const topRows = catRows.filter((c) => c.parent_id == null);

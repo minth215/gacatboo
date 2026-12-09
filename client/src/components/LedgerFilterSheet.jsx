@@ -41,11 +41,12 @@ export default function LedgerFilterSheet({
   const resetFilter = () => {
     setFilterType('all'); setFilterCats([]); setFilterSrcs([]);
   };
-  // 분류는 수입/지출 탭에서만 보임 — 전체/이체로 바꾸면 분류 선택은 해제
-  const showCategory = filterType === 'income' || filterType === 'expense';
+  // 분류는 수입/지출/이체 탭에서만 보임(유형마다 분류가 다름) — 유형을 바꾸면 분류 선택은 해제
+  const showCategory = filterType === 'income' || filterType === 'expense' || filterType === 'transfer';
   const onType = (key) => {
+    if (key !== filterType) setFilterCats([]);
     setFilterType(key);
-    if (key !== 'income' && key !== 'expense') { setFilterCats([]); if (expanded === 'cat') setExpanded(null); }
+    if (key === 'all' && expanded === 'cat') setExpanded(null);
   };
 
   // 라벨 옆 요약은 고른 순서가 아니라 목록(분류/원천 관리) 순서대로
