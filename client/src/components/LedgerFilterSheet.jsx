@@ -31,6 +31,7 @@ export default function LedgerFilterSheet({
   sourceGroups, // [{ name, items: [name] }]
   filterType, setFilterType, filterCats, setFilterCats, filterSrcs, setFilterSrcs,
   onClose,
+  onApply, // "적용하기"(없으면 onClose) — 가계부 검색은 여기서 결과 표시
 }) {
   // 분류/원천은 한 번에 하나만 펼침('cat' | 'src' | null)
   const [expanded, setExpanded] = useState(null);
@@ -164,7 +165,7 @@ export default function LedgerFilterSheet({
           </div>
         )}
 
-        <button type="button" onClick={onClose} style={{ flex: 'none', marginTop: 26, width: '100%', fontFamily: 'inherit', height: 52, border: 'none', borderRadius: 999, background: 'var(--k-bg-191722)', color: 'var(--k-onink-fff)', fontSize: 14, fontWeight: 700, cursor: 'pointer' }}>적용하기</button>
+        <button type="button" onClick={onApply || onClose} style={{ flex: 'none', marginTop: 26, width: '100%', fontFamily: 'inherit', height: 52, border: 'none', borderRadius: 999, background: 'var(--k-bg-191722)', color: 'var(--k-onink-fff)', fontSize: 14, fontWeight: 700, cursor: 'pointer' }}>적용하기</button>
       </div>
     </div>,
     document.body

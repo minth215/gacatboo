@@ -215,17 +215,6 @@ export default function Ledger() {
   }, [sRange.from, sRange.to, sType, user.id]);
 
   useEffect(() => { if (searchOpen && submittedQ != null) loadSearch(); }, [searchOpen, submittedQ, loadSearch]);
-  // 검색 필터를 적용(유형·분류·원천·기간 변경)하면 검색어가 없어도 엔터 친 것처럼 바로 결과 표시.
-  // 필터가 걸린 채로 검색을 열어도 바로 표시. 필터 없이 열면 지금처럼 검색어 입력 후 엔터
-  const searchFilterKey = `${sType}|${sCat.join(',')}|${sSrc.join(',')}|${sRange.from || ''}|${sRange.to || ''}`;
-  const prevFilterKeyRef = useRef(searchFilterKey);
-  useEffect(() => {
-    const changed = prevFilterKeyRef.current !== searchFilterKey;
-    prevFilterKeyRef.current = searchFilterKey;
-    if (!searchOpen || submittedQ != null) return;
-    if (changed || searchActive) setSubmittedQ(q.trim());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchOpen, searchFilterKey]);
 
 
   // 필터 모달의 분류 칩: 유형을 수입/지출로 고르면 그 유형의 분류만(같은 이름은 하나로)
@@ -516,6 +505,8 @@ export default function Ledger() {
               filterCats={sCat} setFilterCats={setSCat}
               filterSrcs={sSrc} setFilterSrcs={setSSrc}
               onClose={() => setShowSearchFilter(false)}
+              // "적용하기": 검색어가 없어도 엔터 친 것처럼 바로 결과 표시(이미 결과가 있으면 필터만 반영)
+              onApply={() => { setShowSearchFilter(false); if (submittedQ == null) setSubmittedQ(q.trim()); }}
             />
           )}
 
