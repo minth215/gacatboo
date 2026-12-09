@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { dotDate } from '../lib/format.js';
 import { createPortal } from 'react-dom';
 
-// 가계부 필터 하단 모달(시안 2a 그대로). 유형(전체/수입/지출/이체)은 하나만, 분류·원천은 여러 개 선택.
+// 가계부 필터 하단 모달(시안 2a 그대로). 유형(전체/수입/지출/이체)은 하나만, 분류(대분류-소분류)·원천(원천 그룹-원천)은 체크 목록으로 여러 개 선택.
 // 선택은 바로 반영되고 "적용하기"는 모달만 닫는다. 초기화는 전체 해제.
 const TYPES = [{ key: 'all', label: '전체' }, { key: 'income', label: '수입' }, { key: 'expense', label: '지출' }, { key: 'transfer', label: '이체' }];
 // 기간 선택 날짜 입력(가계부 검색 결과의 컨트롤 바에서 사용, 통계 페이지 "기간 선택" 컨트롤 바와 동일): 보이는 글자는 직접 그리고,
@@ -27,7 +27,7 @@ const ChevDown = () => <svg width="13" style={{ flex: "none" }} viewBox="0 0 24 
 const ChevRight = () => <svg width="13" style={{ flex: "none" }} viewBox="0 0 24 24" fill="none" stroke="#8b8798" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 6 15 12 9 18" /></svg>;
 
 export default function LedgerFilterSheet({
-  categories, // [{ name, emoji }]
+  categories, // [{ name, emoji, items: [소분류 이름] }]
   sourceGroups, // [{ name, items: [name] }]
   filterType, setFilterType, filterCats, setFilterCats, filterSrcs, setFilterSrcs,
   onClose,
@@ -49,13 +49,19 @@ export default function LedgerFilterSheet({
   };
 
   // 라벨 옆 요약은 고른 순서가 아니라 목록(분류/원천 관리) 순서대로
-  const catOrder = categories.map((c) => c.name);
+  const catOrder = categories.flatMap((c) => [c.name, ...(c.items || [])]);
   const srcOrder = sourceGroups.flatMap((g) => (g.items.length ? g.items : [g.name]));
   const inOrder = (selected, order) => [...selected].sort((a, b) => {
     const ia = order.indexOf(a), ib = order.indexOf(b);
     return (ia === -1 ? Infinity : ia) - (ib === -1 ? Infinity : ib);
   });
-  const catSummary = filterCats.length === 0 ? '전체' : inOrder(filterCats, catOrder).join(', ');
+  // 분류: 소분류가 모두 선택된 대분류는 대분류 이름으로 묶어 표기
+  const catSummary = filterCats.length === 0 ? '전체' : categories.flatMap((g) => {
+    const items = g.items || [];
+    if (!items.length) return filterCats.includes(g.name) ? [g.name] : [];
+    if (items.every((it) => filterCats.includes(it))) return [g.name];
+    return items.filter((it) => filterCats.includes(it));
+  }).concat(inOrder(filterCats.filter((n) => !catOrder.includes(n)), catOrder)).join(', ');
   // 원천: 상위 항목의 하위가 모두 선택돼 있으면 하위 이름들 대신 상위 이름(카드, 은행 등)으로 묶어 표기
   const srcSummary = filterSrcs.length === 0 ? '전체' : sourceGroups.flatMap((g) => {
     if (!g.items.length) return filterSrcs.includes(g.name) ? [g.name] : [];
@@ -63,30 +69,27 @@ export default function LedgerFilterSheet({
     return g.items.filter((it) => filterSrcs.includes(it));
   }).concat(filterSrcs.filter((n) => !srcOrder.includes(n))).join(', ');
 
-  const catChips = [{ name: '전체', emoji: '' }, ...categories].map(({ name, emoji }) => {
-    const checked = name === '전체' ? filterCats.length === 0 : filterCats.includes(name);
-    return {
-      name, emoji, checked,
-      bg: 'var(--k-bg-fff)',
-      fg: checked ? 'var(--k-tx-191722)' : 'var(--k-tx-6c6779)',
-      border: checked ? 'var(--k-bd-191722)' : 'var(--k-bd-efeef2)',
-      onClick: name === '전체' ? () => setFilterCats([]) : () => setFilterCats((x) => toggleIn(x, name)),
-    };
-  });
-
-  const srcRows = (() => {
-    const rows = [{ key: '전체', label: '전체', indent: false, bold: true, checked: filterSrcs.length === 0, onClick: () => setFilterSrcs([]) }];
-    sourceGroups.forEach((g) => {
-      if (g.items.length === 0) {
-        rows.push({ key: g.name, label: g.name, indent: false, bold: false, checked: filterSrcs.includes(g.name), onClick: () => setFilterSrcs((x) => toggleIn(x, g.name)) });
+  // 체크 목록(상위-하위): 상위를 누르면 하위 전체 선택/해제. withParent: 상위 이름도 함께 선택값에 넣음
+  // (분류: 소분류가 생기기 전에 대분류로 저장된 기록도 걸리도록)
+  const treeRows = (groups, selected, setSelected, withParent = false) => {
+    const rows = [{ key: '전체', label: '전체', indent: false, bold: true, checked: selected.length === 0, onClick: () => setSelected([]) }];
+    groups.forEach((g) => {
+      const items = g.items || [];
+      if (items.length === 0) {
+        rows.push({ key: g.name, label: g.emoji ? `${g.emoji} ${g.name}` : g.name, indent: false, bold: false, checked: selected.includes(g.name), onClick: () => setSelected((x) => toggleIn(x, g.name)) });
       } else {
-        const allChecked = g.items.every((it) => filterSrcs.includes(it));
+        const allChecked = items.every((it) => selected.includes(it));
+        const all = withParent ? [g.name, ...items] : items;
         rows.push({
-          key: g.name, label: g.name, indent: false, bold: true, checked: allChecked,
-          onClick: () => setFilterSrcs((x) => (allChecked ? x.filter((n) => !g.items.includes(n)) : [...new Set([...x, ...g.items])])),
+          key: g.name, label: g.emoji ? `${g.emoji} ${g.name}` : g.name, indent: false, bold: true, checked: allChecked,
+          onClick: () => setSelected((x) => (allChecked ? x.filter((n) => !all.includes(n)) : [...new Set([...x, ...all])])),
         });
-        g.items.forEach((it) => {
-          rows.push({ key: `${g.name}/${it}`, label: it, indent: true, bold: false, checked: filterSrcs.includes(it), onClick: () => setFilterSrcs((x) => toggleIn(x, it)) });
+        items.forEach((it) => {
+          rows.push({
+            key: `${g.name}/${it}`, label: it, indent: true, bold: false, checked: selected.includes(it),
+            // 하위를 하나라도 빼면 상위 이름도 선택에서 뺌
+            onClick: () => setSelected((x) => (x.includes(it) ? x.filter((n) => n !== it && !(withParent && n === g.name)) : [...x, it])),
+          });
         });
       }
     });
@@ -98,7 +101,24 @@ export default function LedgerFilterSheet({
       paddingLeft: r.indent ? '26px' : '0px',
       fontWeight: r.bold ? 700 : 500,
     }));
-  })();
+  };
+  const srcRows = treeRows(sourceGroups, filterSrcs, setFilterSrcs);
+  const catRows = treeRows(categories, filterCats, setFilterCats, true);
+  const checkRows = (rows) => (
+    <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', flex: '0 1 auto', minHeight: 0, overflowY: 'auto' }}>
+      {rows.map((r) => (
+        <button
+          key={r.key} type="button" onClick={r.onClick}
+          style={{ flex: 'none', border: 'none', background: 'transparent', fontFamily: 'inherit', padding: `9px 0 9px ${r.paddingLeft}`, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 10, width: '100%', textAlign: 'left' }}
+        >
+          <span style={{ width: 17, height: 17, borderRadius: 4, border: `1.5px solid ${r.dotBorder}`, background: r.dotBg, flex: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+            {r.checked && <svg width="9" viewBox="0 0 24 24" fill="none" stroke="var(--k-onink-fff)" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>}
+          </span>
+          <span style={{ fontSize: 13, color: r.fg, fontWeight: r.fontWeight }}>{r.label}</span>
+        </button>
+      ))}
+    </div>
+  );
 
   return createPortal(
     <div style={{ position: 'fixed', inset: 0, zIndex: 80 }}>
@@ -127,18 +147,7 @@ export default function LedgerFilterSheet({
           </span>
           {catExpanded ? <ChevDown /> : <ChevRight />}
         </button>
-        {catExpanded && (
-          <div style={{ marginTop: 10, display: 'flex', flexWrap: 'wrap', gap: 8, alignContent: 'flex-start', flex: '0 1 auto', minHeight: 0, overflowY: 'auto' }}>
-            {catChips.map((c) => (
-              <button
-                key={c.name} type="button" onClick={c.onClick}
-                style={{ border: `1.5px solid ${c.border}`, borderRadius: 999, background: c.bg, color: c.fg, fontFamily: 'inherit', fontSize: 12.25, fontWeight: 600, padding: '8px 14px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5 }}
-              >
-                {c.emoji ? `${c.emoji} ` : ''}{c.name}
-              </button>
-            ))}
-          </div>
-        )}
+        {catExpanded && checkRows(catRows)}
 
         </>)}
 
@@ -149,21 +158,7 @@ export default function LedgerFilterSheet({
           </span>
           {srcExpanded ? <ChevDown /> : <ChevRight />}
         </button>
-        {srcExpanded && (
-          <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', flex: '0 1 auto', minHeight: 0, overflowY: 'auto' }}>
-            {srcRows.map((r) => (
-              <button
-                key={r.key} type="button" onClick={r.onClick}
-                style={{ flex: 'none', border: 'none', background: 'transparent', fontFamily: 'inherit', padding: `9px 0 9px ${r.paddingLeft}`, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 10, width: '100%', textAlign: 'left' }}
-              >
-                <span style={{ width: 17, height: 17, borderRadius: 4, border: `1.5px solid ${r.dotBorder}`, background: r.dotBg, flex: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
-                  {r.checked && <svg width="9" viewBox="0 0 24 24" fill="none" stroke="var(--k-onink-fff)" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>}
-                </span>
-                <span style={{ fontSize: 13, color: r.fg, fontWeight: r.fontWeight }}>{r.label}</span>
-              </button>
-            ))}
-          </div>
-        )}
+        {srcExpanded && checkRows(srcRows)}
 
         <button type="button" onClick={onApply || onClose} style={{ flex: 'none', marginTop: 26, width: '100%', fontFamily: 'inherit', height: 52, border: 'none', borderRadius: 999, background: 'var(--k-bg-191722)', color: 'var(--k-onink-fff)', fontSize: 14, fontWeight: 700, cursor: 'pointer' }}>적용하기</button>
       </div>

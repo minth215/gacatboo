@@ -223,16 +223,12 @@ export default function Ledger() {
     return catList
       .filter((c) => (t === 'income' || t === 'expense') ? c.type === t : true)
       .filter((c) => c.name && !seen.has(c.name) && seen.add(c.name))
-      .map((c) => ({ name: c.name, emoji: c.emoji || '' }));
+      // items: 소분류 이름(0145) — 필터에서 원천 그룹-원천처럼 체크
+      .map((c) => ({ name: c.name, emoji: c.emoji || '', items: (c.children || []).map((x) => x.name) }));
   }, [catList]);
   const filterCategories = useMemo(() => categoriesFor(typeFilter), [categoriesFor, typeFilter]);
-  // 소분류(0145) → 대분류 이름: 대분류 칩으로 거르면 그 소분류 기록도 함께
-  const subToTop = useMemo(() => {
-    const m = new Map();
-    catList.forEach((c) => (c.children || []).forEach((x) => m.set(`${c.type}|${x.name}`, c.name)));
-    return m;
-  }, [catList]);
-  const catMatch = (list, t) => list.includes(t.category_name || '') || list.includes(subToTop.get(`${t.type}|${t.category_name}`));
+  // 분류 필터: 고른 이름과 정확히 같은 분류만(대분류를 고르면 필터 시트가 그 대분류 이름 + 소분류를 모두 넣음)
+  const catMatch = (list, t) => list.includes(t.category_name || '');
   const searchFilterCategories = useMemo(() => categoriesFor(sType), [categoriesFor, sType]);
   const filterSourceGroups = useMemo(() => srcTree.map((t) => ({ name: t.name, items: (t.children || []).map((c) => c.name) })), [srcTree]);
 
@@ -246,7 +242,7 @@ export default function Ledger() {
     // 온누리 가맹점 지출은 디지털 온누리로 차감된 금액이 있으면 디지털 온누리 원천으로도 검색
     if (srcFilter.length && !srcFilter.includes(t.source_name || '') && !(t.type === 'transfer' && srcFilter.includes(t.to_source_name || '')) && !(t.onnuri_deduct_source_name && srcFilter.includes(t.onnuri_deduct_source_name))) return false;
     return true;
-  }), [txs, typeFilter, catFilter, srcFilter, subToTop]);
+  }), [txs, typeFilter, catFilter, srcFilter]);
   // 상단 수입/지출/합계: 필터 결과 기준. "집계 포함" OFF 원천의 기록(·집계 제외 디지털 온누리 차감분)은 제외
   const summary = useMemo(() => {
     const { map, excessMap } = settleMaps;
@@ -282,7 +278,7 @@ export default function Ledger() {
       const itemNames = Array.isArray(t.items) ? t.items.map((it) => it?.name) : [];
       return [t.content, t.memo, ...itemNames].filter(Boolean).join(' ').toLowerCase().includes(term);
     });
-  }, [sResults, submittedQ, sCat, sSrc, subToTop]);
+  }, [sResults, submittedQ, sCat, sSrc]);
   // 검색 결과는 20건씩 보여 주고, 목록 끝(sentinel)이 보이면 20건 더
   const SEARCH_PAGE = 20;
   const [sVisible, setSVisible] = useState(SEARCH_PAGE);
@@ -490,6 +486,7 @@ export default function Ledger() {
       {bulkEditField && (
         <BulkEditModal
           field={bulkEditField} count={selectedIds.size}
+          selectedTypes={[...selectedIds].map((sid) => (txs.find((x) => x.id === sid) || sResults.find((x) => x.id === sid))?.type).filter(Boolean)}
           onClose={() => setBulkEditField(null)} onApply={applyBulkEdit}
         />
       )}

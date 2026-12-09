@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { db, flatCategories } from '../lib/db.js';
 import { today } from '../lib/format.js';
+import CategoryOptions from './CategoryOptions.jsx';
 
 const FIELD_TITLE = {
   content: '내용 일괄 수정', date: '날짜 일괄 수정', category: '분류 일괄 수정', source: '원천 일괄 수정',
@@ -8,7 +9,15 @@ const FIELD_TITLE = {
 
 // 가계부 선택 모드에서 고른 항목들의 내용/날짜/분류/원천을 한 번에 같은 값으로 바꾸는 모달.
 // field 에 따라 입력 UI만 다르고, 확인을 누르면 onApply(patch) 로 바뀔 값을 넘긴다.
-export default function BulkEditModal({ field, count, onClose, onApply }) {
+// selectedTypes: 고른 기록들의 유형(income/expense/transfer) — 분류 일괄 수정의 수입/지출/이체 탭 기본값과 유형 변경 확인에 사용
+const TYPE_TABS = [['income', '수입'], ['expense', '지출'], ['transfer', '이체']];
+const TYPE_LABEL = Object.fromEntries(TYPE_TABS);
+export default function BulkEditModal({ field, count, selectedTypes = [], onClose, onApply }) {
+  // 분류 탭: 고른 기록 중 가장 많은 유형(같으면 지출 → 수입 → 이체 순)
+  const [catTab, setCatTab] = useState(() => {
+    const n = (t) => selectedTypes.filter((x) => x === t).length;
+    return ['expense', 'income', 'transfer'].reduce((best, t) => (n(t) > n(best) ? t : best), 'expense');
+  });
   const [content, setContent] = useState('');
   const [date, setDate] = useState(today());
   const [categoryId, setCategoryId] = useState('');
@@ -24,11 +33,8 @@ export default function BulkEditModal({ field, count, onClose, onApply }) {
     if (field === 'source') db.listSources().then(({ tree }) => setSources(tree)).catch(() => {});
   }, [field]);
 
-  // 선택지: 소분류가 없는 대분류, 소분류가 있으면 "대분류 · 소분류"(대분류 자체는 고를 수 없음)
-  const pickable = (t) => categories.filter((c) => c.type === t && c.parent_id == null)
-    .flatMap((c) => (c.children?.length ? c.children.map((x) => ({ ...x, label: `${c.name} · ${x.name}` })) : [{ ...c, label: c.name }]));
-  const expenseCats = pickable('expense');
-  const incomeCats = pickable('income');
+  // 선택지: 고른 탭(수입/지출/이체)의 분류만 — 소분류가 있는 대분류는 라벨, 소분류 선택(CategoryOptions)
+  const tabCats = categories.filter((c) => c.type === catTab);
 
   const confirm = async () => {
     setError('');
@@ -40,9 +46,16 @@ export default function BulkEditModal({ field, count, onClose, onApply }) {
       patch = { date };
     } else if (field === 'category') {
       if (!categoryId) return setError('분류를 선택하세요.');
-      const c = categories.find((x) => String(x.id) === categoryId);
+      const c = categories.find((x) => String(x.id) === categoryId && x.type === catTab);
       if (!c) return setError('분류를 선택하세요.');
-      patch = { category_id: c.id, category_name: c.name, category_emoji: c.emoji || '', category_color: c.color || '' };
+      // 유형이 바뀌는 기록이 있으면 한 번 더 확인(예: "수입 기록 1 건, 이체 기록 1 건이 포함되어 있습니다.")
+      const others = TYPE_TABS.map(([t, label]) => [label, selectedTypes.filter((x) => x === t && t !== catTab).length]).filter(([, n]) => n > 0);
+      if (others.length && !window.confirm(`${others.map(([label, n]) => `${label} 기록 ${n} 건`).join(', ')}이 포함되어 있습니다. 일괄 변경하시겠습니까?`)) return;
+      patch = {
+        type: catTab, category_id: c.id, category_name: c.name, category_emoji: c.emoji || '', category_color: c.color || '',
+        // 이체가 수입/지출로 바뀌면 입금 쪽 정보는 비움
+        ...(catTab !== 'transfer' ? { to_source_id: null, to_source_name: '', to_amount: null, to_currency: null } : {}),
+      };
     } else if (field === 'source') {
       if (!sourceId) return setError('원천을 선택하세요.');
       const flat = sources.flatMap((top) => [top, ...(top.children || [])]);
@@ -64,14 +77,16 @@ export default function BulkEditModal({ field, count, onClose, onApply }) {
   return (
     <div className="catmodal-overlay" onClick={onClose}>
       <div className="catmodal-sheet" onClick={(e) => e.stopPropagation()}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={{ fontSize: 15.5, fontWeight: 800, color: 'var(--k-tx-191722)' }}>{FIELD_TITLE[field]}</div>
-          <button aria-label="닫기" onClick={onClose} className="catmodal-icon-btn">
-            <svg width="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><line x1="5" y1="5" x2="19" y2="19" /><line x1="19" y1="5" x2="5" y2="19" /></svg>
-          </button>
+        {/* 헤더 + 바로 아래 안내 문구(시트의 기본 간격 없이 붙여서) */}
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div style={{ fontSize: 15.5, fontWeight: 800, color: 'var(--k-tx-191722)' }}>{FIELD_TITLE[field]}</div>
+            <button aria-label="닫기" onClick={onClose} className="catmodal-icon-btn">
+              <svg width="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><line x1="5" y1="5" x2="19" y2="19" /><line x1="19" y1="5" x2="5" y2="19" /></svg>
+            </button>
+          </div>
+          <p className="small muted" style={{ margin: '4px 0 0' }}>선택한 {count} 건에 모두 같은 값이 적용됩니다.</p>
         </div>
-
-        <p className="small muted" style={{ margin: 0 }}>선택한 {count}건에 모두 같은 값이 적용됩니다.</p>
 
         {field === 'content' && (
           <input
@@ -86,22 +101,24 @@ export default function BulkEditModal({ field, count, onClose, onApply }) {
           />
         )}
         {field === 'category' && (
-          <select
-            value={categoryId} onChange={(e) => setCategoryId(e.target.value)}
-            style={{ width: '100%', border: '1px solid var(--k-bd-e4e2e6)', borderRadius: 10, padding: '10px 12px', fontFamily: 'inherit', fontSize: 14, color: 'var(--k-tx-191722)', background: 'var(--k-bg-fff)' }}
-          >
-            <option value="">분류 선택</option>
-            {expenseCats.length > 0 && (
-              <optgroup label="지출">
-                {expenseCats.map((c) => <option key={c.id} value={c.id}>{c.emoji ? `${c.emoji} ` : ''}{c.label}</option>)}
-              </optgroup>
-            )}
-            {incomeCats.length > 0 && (
-              <optgroup label="수입">
-                {incomeCats.map((c) => <option key={c.id} value={c.id}>{c.emoji ? `${c.emoji} ` : ''}{c.label}</option>)}
-              </optgroup>
-            )}
-          </select>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {/* 수입/지출/이체 탭 — 셀렉트에는 고른 탭의 분류만 */}
+            <div style={{ display: 'flex', background: 'var(--k-bg-f4f2f0)', borderRadius: 999, padding: 3 }}>
+              {TYPE_TABS.map(([t, label]) => (
+                <button
+                  key={t} type="button" onClick={() => { setCatTab(t); setCategoryId(''); }}
+                  style={{ flex: 1, border: 'none', borderRadius: 999, padding: '8px 0', fontFamily: 'inherit', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', background: catTab === t ? 'var(--k-bg-fff)' : 'transparent', color: catTab === t ? 'var(--k-tx-191722)' : 'var(--k-tx-8b8798)' }}
+                >{label}</button>
+              ))}
+            </div>
+            <select
+              value={categoryId} onChange={(e) => setCategoryId(e.target.value)}
+              style={{ width: '100%', border: '1px solid var(--k-bd-e4e2e6)', borderRadius: 10, padding: '10px 12px', fontFamily: 'inherit', fontSize: 14, color: 'var(--k-tx-191722)', background: 'var(--k-bg-fff)' }}
+            >
+              <option value="">{tabCats.length ? '분류 선택' : `${TYPE_LABEL[catTab]} 분류가 없습니다`}</option>
+              <CategoryOptions cats={tabCats} value={categoryId} />
+            </select>
+          </div>
         )}
         {field === 'source' && (
           <select
@@ -122,12 +139,9 @@ export default function BulkEditModal({ field, count, onClose, onApply }) {
 
         {error && <p className="error" style={{ margin: 0 }}>{error}</p>}
 
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button type="button" className="btn" style={{ flex: 1 }} onClick={onClose}>취소</button>
-          <button type="button" className="btn-ink-pill" style={{ flex: 1, marginTop: 0 }} onClick={confirm} disabled={busy}>
-            {busy ? '적용 중…' : '적용'}
-          </button>
-        </div>
+        <button type="button" className="btn-ink-pill" style={{ marginTop: 0, height: 44, fontSize: 14 }} onClick={confirm} disabled={busy}>
+          {busy ? '적용 중…' : '적용'}
+        </button>
       </div>
     </div>
   );
