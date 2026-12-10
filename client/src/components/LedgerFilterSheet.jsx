@@ -34,7 +34,8 @@ export default function LedgerFilterSheet({
   onApply, // "적용하기"(없으면 onClose) — 가계부 검색은 여기서 결과 표시
 }) {
   // 분류/원천은 한 번에 하나만 펼침('cat' | 'src' | null)
-  const [expanded, setExpanded] = useState(null);
+  // 처음 펼침: 전체 탭이면 원천, 수입/지출/이체 탭이면 분류
+  const [expanded, setExpanded] = useState(() => (filterType === 'all' ? 'src' : 'cat'));
   const catExpanded = expanded === 'cat';
   const srcExpanded = expanded === 'src';
   const toggleSection = (key) => setExpanded((v) => (v === key ? null : key));
@@ -46,7 +47,8 @@ export default function LedgerFilterSheet({
   const onType = (key) => {
     if (key !== filterType) setFilterCats([]);
     setFilterType(key);
-    if (key === 'all' && expanded === 'cat') setExpanded(null);
+    // 전체 탭은 분류가 없으니 원천을, 수입/지출/이체 탭은 분류를 펼침
+    if (key !== filterType) setExpanded(key === 'all' ? 'src' : 'cat');
   };
 
   // 상위-하위 목록을 { key, label, emoji, items: [{ key, label }] } 로 맞춤.
@@ -69,25 +71,37 @@ export default function LedgerFilterSheet({
 
   // 체크 목록(상위-하위): 상위를 누르면 하위 전체 선택/해제. withParent: 상위도 함께 선택값에 넣음
   // (분류: 소분류가 생기기 전에 대분류로 저장된 기록도 걸리도록)
+  // 선택값이 비어 있으면 "전체" = 모든 항목이 체크된 것으로 보임. 그 상태에서 하나를 끄면 나머지는 그대로 체크,
+  // "전체"와 끈 항목만 해제. 하나하나 다 체크하면 다시 "전체"로
   const treeRows = (groups, selected, setSelected, withParent = false) => {
-    const rows = [{ key: '전체', label: '전체', indent: false, bold: true, checked: selected.length === 0, onClick: () => setSelected([]) }];
+    const keysOf = (g) => (g.items.length ? (withParent ? [g.key, ...g.items.map((it) => it.key)] : g.items.map((it) => it.key)) : [g.key]);
+    const allKeys = groups.flatMap(keysOf);
+    const isAll = selected.length === 0;
+    const eff = isAll ? allKeys : selected;
+    const commit = (next) => setSelected(allKeys.length && allKeys.every((k) => next.includes(k)) ? [] : next);
+    const rows = [{ key: '전체', label: '전체', indent: false, bold: true, checked: isAll, onClick: () => setSelected([]) }];
     groups.forEach((g) => {
       const label = g.emoji ? `${g.emoji} ${g.label}` : g.label;
       if (g.items.length === 0) {
-        rows.push({ key: `g:${g.key}`, label, indent: false, bold: false, checked: selected.includes(g.key), onClick: () => setSelected((x) => toggleIn(x, g.key)) });
+        rows.push({ key: `g:${g.key}`, label, indent: false, bold: false, checked: eff.includes(g.key), onClick: () => commit(toggleIn(eff, g.key)) });
       } else {
         const keys = g.items.map((it) => it.key);
-        const allChecked = keys.every((k) => selected.includes(k));
-        const all = withParent ? [g.key, ...keys] : keys;
+        const allChecked = keys.every((k) => eff.includes(k));
+        const all = keysOf(g);
         rows.push({
           key: `g:${g.key}`, label, indent: false, bold: true, checked: allChecked,
-          onClick: () => setSelected((x) => (allChecked ? x.filter((n) => !all.includes(n)) : [...new Set([...x, ...all])])),
+          onClick: () => commit(allChecked ? eff.filter((n) => !all.includes(n)) : [...new Set([...eff, ...all])]),
         });
         g.items.forEach((it) => {
           rows.push({
-            key: `i:${g.key}/${it.key}`, label: it.label, indent: true, bold: false, checked: selected.includes(it.key),
+            key: `i:${g.key}/${it.key}`, label: it.label, indent: true, bold: false, checked: eff.includes(it.key),
             // 하위를 하나라도 빼면 상위도 선택에서 뺌
-            onClick: () => setSelected((x) => (x.includes(it.key) ? x.filter((n) => n !== it.key && !(withParent && n === g.key)) : [...x, it.key])),
+            onClick: () => {
+              if (eff.includes(it.key)) return commit(eff.filter((n) => n !== it.key && !(withParent && n === g.key)));
+              const next = [...eff, it.key];
+              // 하위를 모두 고르면 상위도 함께(분류)
+              commit(withParent && keys.every((k) => next.includes(k)) ? [...new Set([...next, g.key])] : next);
+            },
           });
         });
       }
