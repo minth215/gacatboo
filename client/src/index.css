@@ -1009,3 +1009,7 @@ html.theme-dark .rcpt-card {
 
 /* 장바구니 품목 상세: 수정 모드 금액 칸도 보기 모드 글자와 같은 높이(행 높이 유지) */
 .cart-amt input { height: 20px; line-height: 20px; margin: 0; }
+
+/* 가로 스크롤 영역의 스크롤바 숨김(분류 수정 색 팔레트 등) */
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }

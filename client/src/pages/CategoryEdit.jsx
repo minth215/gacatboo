@@ -118,7 +118,7 @@ export default function CategoryEdit({ admin = false }) {
 
       {/* 분류 설정(흰 박스 없이) */}
       <div style={{ marginTop: 18, display: 'flex', flexDirection: 'column', gap: 18 }}>
-        <CategoryFields editor={editor} setEditor={setEditor} nameDisabled={nameDisabled} admin={admin} onEnter={save} autoFocus={false} />
+        <CategoryFields editor={editor} setEditor={setEditor} nameDisabled={nameDisabled} admin={admin} onEnter={save} autoFocus={false} compactPalette />
       </div>
 
       {canHaveSubs && (

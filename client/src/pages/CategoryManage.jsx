@@ -159,6 +159,8 @@ export default function CategoryManage({ admin = false }) {
                       <button
                         className="row-icon-btn" aria-label="소분류 추가"
                         onClick={(e) => { e.stopPropagation(); setSubAddFor(c); }}
+                        // 핸들과 같은 색, 핸들 쪽 간격은 좁게
+                        style={{ width: 26, height: 26, color: 'var(--k-tx-c7c3cc)', marginRight: -10 }}
                       >
                         <svg width="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
                       </button>
@@ -202,7 +204,9 @@ export default function CategoryManage({ admin = false }) {
 }
 
 // 분류 설정 입력(이모지·이름·색·관리자 고정 항목) — 분류 추가 모달과 분류 수정 페이지(CategoryEdit) 공용
-export function CategoryFields({ editor, setEditor, nameDisabled, admin, onEnter, autoFocus = true }) {
+// compactPalette: 색 팔레트를 작은 원 한 줄(좌우 스크롤)로 — 분류 수정 페이지
+export function CategoryFields({ editor, setEditor, nameDisabled, admin, onEnter, autoFocus = true, compactPalette = false }) {
+  const sw1 = compactPalette ? { width: 30, height: 30, flex: 'none', aspectRatio: 'auto' } : null;
   return (
     <>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -221,15 +225,20 @@ export function CategoryFields({ editor, setEditor, nameDisabled, admin, onEnter
         />
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7,1fr)', gap: '10px 8px' }}>
+      <div
+        className={compactPalette ? 'no-scrollbar' : undefined}
+        style={compactPalette
+          ? { display: 'flex', gap: 8, overflowX: 'auto', padding: 4, margin: -4, WebkitOverflowScrolling: 'touch' }
+          : { display: 'grid', gridTemplateColumns: 'repeat(7,1fr)', gap: '10px 8px' }}
+      >
         {PALETTE.map((sw) => (
           <button
             type="button" key={sw} aria-label={sw} onClick={() => setEditor({ ...editor, color: sw })}
             className="catmodal-swatch"
-            style={{ background: sw, border: editor.color === sw ? '2px solid var(--k-bd-191722)' : '1.5px solid var(--k-bd-e4e2e6)', boxShadow: editor.color === sw ? '0 0 0 3px var(--k-bd-efeef2)' : 'none' }}
+            style={{ ...sw1, background: sw, border: editor.color === sw ? '2px solid var(--k-bd-191722)' : '1.5px solid var(--k-bd-e4e2e6)', boxShadow: editor.color === sw ? '0 0 0 3px var(--k-bd-efeef2)' : 'none' }}
           />
         ))}
-        <label className="catmodal-swatch catmodal-custom-swatch">
+        <label className="catmodal-swatch catmodal-custom-swatch" style={sw1 || undefined}>
           <input type="color" value={editor.color} onChange={(e) => setEditor({ ...editor, color: e.target.value })} style={{ position: 'absolute', inset: -4, width: 'calc(100% + 8px)', height: 'calc(100% + 8px)', cursor: 'pointer', opacity: 0 }} />
           <svg width="13" viewBox="0 0 24 24" fill="none" stroke="#a29ead" strokeWidth="2.4" strokeLinecap="round" style={{ pointerEvents: 'none' }}><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
         </label>
