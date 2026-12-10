@@ -5,6 +5,7 @@ import { useAuth } from '../lib/auth.jsx';
 import { useDragReorder } from '../lib/useDragReorder.js';
 import PageHeader from '../components/PageHeader.jsx';
 import { tileBg, DayCardRow } from '../components/TransactionList.jsx';
+import SubCategoryAddModal from '../components/SubCategoryAddModal.jsx';
 
 // 통계 페이지 원형 그래프 팔레트(Stats.jsx 의 PALETTE)를 흰색 85% 비율로 섞어 훨씬 연하게 만든 색.
 export const PALETTE = ['#FFE9EF', '#FDF1E2', '#E6F0F9', '#EEECFC', '#DFFAF5', '#FFFBFB', '#FFF4F1', '#F0F8F6', '#F6F2FC', '#ECF4F9', '#FFF7E4', '#E9F8EB', '#FBEEF6'];
@@ -34,12 +35,24 @@ export default function CategoryManage({ admin = false }) {
     update: (id, patch) => db.updateDefaultCategory(id, patch),
     remove: (id) => db.deleteDefaultCategory(id),
     reorder: (ids) => db.reorderDefaultCategories(ids),
+    addSub: (t, name, parentId) => db.addDefaultCategory(t, name, '', '', false, parentId),
   } : {
     list: (t) => db.listCategories(t),
     add: (t, name, emoji, color) => db.addCategory(user.id, t, name, emoji, color),
     update: (id, patch) => db.updateCategory(id, patch),
     remove: (id) => db.deleteCategory(id),
     reorder: (ids) => db.reorderCategories(ids),
+    addSub: (t, name, parentId) => db.addCategory(user.id, t, name, '', '', parentId),
+  };
+  // 카드의 +: 수정 페이지로 가지 않고 바로 소분류 추가(맨 뒤에)
+  const [subAddFor, setSubAddFor] = useState(null);
+  const addSubTo = async (name) => {
+    const c = subAddFor;
+    if ((c.children || []).some((x) => x.name === name)) { showToast(DUP_MSGS[1]); return false; }
+    try { await api.addSub(type, name, c.id); load(); return true; } catch (e) {
+      const m = dupMsgOf(e); if (m) showToast(m); else alert(e.message);
+      return false;
+    }
   };
   const [categories, setCategories] = useState([]);
   const [editor, setEditor] = useState(null); // null | {id?, name, emoji, color}
@@ -142,6 +155,14 @@ export default function CategoryManage({ admin = false }) {
                         </span>
                       )}
                     </span>
+                    {!locked && (
+                      <button
+                        className="row-icon-btn" aria-label="소분류 추가"
+                        onClick={(e) => { e.stopPropagation(); setSubAddFor(c); }}
+                      >
+                        <svg width="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+                      </button>
+                    )}
                     <span
                       className="cat-drag-handle" aria-label="순서 변경"
                       onPointerDown={(e) => { e.stopPropagation(); startDrag(c.id)(e); }} onClick={(e) => e.stopPropagation()}
@@ -158,6 +179,7 @@ export default function CategoryManage({ admin = false }) {
       )}
 
       {toast && <div key={toastKey} className="settle-toast" style={{ zIndex: 70 }}>{toast}</div>}
+      {subAddFor && <SubCategoryAddModal onAdd={addSubTo} onClose={() => setSubAddFor(null)} />}
 
       {editor && (
         <div className="catmodal-overlay" onClick={closeModal}>
