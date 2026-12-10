@@ -21,6 +21,8 @@ export function DateField({ value, onChange }) {
     </span>
   );
 }
+// 모두 해제한 상태(빈 배열 = 전체와 구분). 이 값만 있으면 어떤 기록에도 맞지 않음
+export const FILTER_NONE = '__none__';
 const toggleIn = (arr, val) => (arr.includes(val) ? arr.filter((x) => x !== val) : [...arr, val]);
 
 const ChevDown = () => <svg width="13" style={{ flex: "none" }} viewBox="0 0 24 24" fill="none" stroke="#8b8798" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9" /></svg>;
@@ -61,7 +63,7 @@ export default function LedgerFilterSheet({
   const srcGroups = sourceGroups.map(norm);
 
   // 라벨 옆 요약(목록 순서): 하위가 모두 선택된 상위는 상위 이름으로 묶어 표기
-  const summaryOf = (groups, selected) => (selected.length === 0 ? '전체' : groups.flatMap((g) => {
+  const summaryOf = (groups, selected) => (selected.length === 0 ? '전체' : selected.includes(FILTER_NONE) ? '선택 안 함' : groups.flatMap((g) => {
     if (!g.items.length) return selected.includes(g.key) ? [g.label] : [];
     if (g.items.every((it) => selected.includes(it.key))) return [g.label];
     return g.items.filter((it) => selected.includes(it.key)).map((it) => it.label);
@@ -77,9 +79,11 @@ export default function LedgerFilterSheet({
     const keysOf = (g) => (g.items.length ? (withParent ? [g.key, ...g.items.map((it) => it.key)] : g.items.map((it) => it.key)) : [g.key]);
     const allKeys = groups.flatMap(keysOf);
     const isAll = selected.length === 0;
-    const eff = isAll ? allKeys : selected;
-    const commit = (next) => setSelected(allKeys.length && allKeys.every((k) => next.includes(k)) ? [] : next);
-    const rows = [{ key: '전체', label: '전체', indent: false, bold: true, checked: isAll, onClick: () => setSelected([]) }];
+    const eff = isAll ? allKeys : selected.filter((k) => k !== FILTER_NONE);
+    // 다 체크되면 "전체"(빈 배열), 다 해제되면 "선택 안 함"
+    const commit = (next) => setSelected(allKeys.length && allKeys.every((k) => next.includes(k)) ? [] : next.length ? next : [FILTER_NONE]);
+    // "전체": 체크돼 있으면 모두 해제, 아니면 모두 체크
+    const rows = [{ key: '전체', label: '전체', indent: false, bold: true, checked: isAll, onClick: () => setSelected(isAll ? [FILTER_NONE] : []) }];
     groups.forEach((g) => {
       const label = g.emoji ? `${g.emoji} ${g.label}` : g.label;
       if (g.items.length === 0) {
