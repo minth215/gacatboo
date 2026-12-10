@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { db } from '../lib/db.js';
 import { useAuth } from '../lib/auth.jsx';
@@ -207,6 +207,21 @@ export default function CategoryManage({ admin = false }) {
 // compactPalette: 색 팔레트를 작은 원 한 줄(좌우 스크롤)로 — 분류 수정 페이지
 export function CategoryFields({ editor, setEditor, nameDisabled, admin, onEnter, autoFocus = true, compactPalette = false }) {
   const sw1 = compactPalette ? { width: 30, height: 30, flex: 'none', aspectRatio: 'auto' } : null;
+  // 한 줄 팔레트: 뒤(또는 앞)에 색이 더 있으면 그쪽 끝을 점점 옅게(그라데이션) — 더 넘길 수 있다는 표시
+  const palRef = useRef(null);
+  const [palEdge, setPalEdge] = useState({ start: true, end: false });
+  const updatePalEdge = () => {
+    const el = palRef.current;
+    if (!el) return;
+    setPalEdge({ start: el.scrollLeft <= 2, end: el.scrollLeft + el.clientWidth >= el.scrollWidth - 2 });
+  };
+  useEffect(() => {
+    if (!compactPalette) return undefined;
+    updatePalEdge();
+    window.addEventListener('resize', updatePalEdge);
+    return () => window.removeEventListener('resize', updatePalEdge);
+  }, [compactPalette]);
+  const fade = `linear-gradient(to right, ${palEdge.start ? '#000' : 'transparent'} 0, #000 ${palEdge.start ? '0' : '36px'}, #000 calc(100% - ${palEdge.end ? '0px' : '48px'}), ${palEdge.end ? '#000' : 'transparent'} 100%)`;
   return (
     <>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -226,9 +241,10 @@ export function CategoryFields({ editor, setEditor, nameDisabled, admin, onEnter
       </div>
 
       <div
+        ref={compactPalette ? palRef : undefined} onScroll={compactPalette ? updatePalEdge : undefined}
         className={compactPalette ? 'no-scrollbar' : undefined}
         style={compactPalette
-          ? { display: 'flex', gap: 8, overflowX: 'auto', padding: 4, margin: -4, WebkitOverflowScrolling: 'touch' }
+          ? { display: 'flex', gap: 8, overflowX: 'auto', padding: 4, margin: -4, WebkitOverflowScrolling: 'touch', WebkitMaskImage: fade, maskImage: fade }
           : { display: 'grid', gridTemplateColumns: 'repeat(7,1fr)', gap: '10px 8px' }}
       >
         {PALETTE.map((sw) => (

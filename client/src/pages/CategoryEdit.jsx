@@ -113,7 +113,7 @@ export default function CategoryEdit({ admin = false }) {
   if (!cat) return <div className="empty">분류를 찾을 수 없습니다.</div>;
 
   return (
-    <div style={{ padding: '44px 0 calc(84px + env(safe-area-inset-bottom))' }}>
+    <div style={{ padding: '44px 0 calc(110px + env(safe-area-inset-bottom))' }}>
       <PageHeader title={`${kind} 분류 수정`} flat />
 
       {/* 분류 설정(흰 박스 없이) */}
@@ -174,9 +174,9 @@ export default function CategoryEdit({ admin = false }) {
       {addOpen && <SubCategoryAddModal onAdd={addSub} onClose={() => setAddOpen(false)} />}
 
       {/* 저장: 화면 맨 아래 고정 */}
-      <div style={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 30, background: 'var(--bg)', padding: '10px 16px calc(14px + env(safe-area-inset-bottom))' }}>
+      <div style={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 30, background: 'var(--bg)', padding: '10px 16px calc(30px + env(safe-area-inset-bottom))' }}>
         <div style={{ maxWidth: 688, margin: '0 auto' }}>
-          <button className="btn-ink-pill" style={{ marginTop: 0, height: 44, fontSize: 14 }} disabled={busy} onClick={save}>{busy ? '저장 중…' : '저장'}</button>
+          <button className="btn-ink-pill" style={{ marginTop: 0, height: 50, fontSize: 14.5 }} disabled={busy} onClick={save}>{busy ? '저장 중…' : '저장'}</button>
         </div>
       </div>
     </div>
