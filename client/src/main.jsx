@@ -33,19 +33,7 @@ try {
 // iOS(WebKit): 앱으로 돌아오거나(백그라운드 복귀) 키보드가 닫히는 등 화면 크기가 바뀐 뒤 고정 상단바·탭바가
 // 화면 중간 같은 예전 위치에 그려진 채 남는 일이 있다(다른 페이지로 갔다 오면 다시 그려져 정상).
 // 그런 순간 고정 바들을 한 번 강제로 다시 그린다.
-const FIXED_BARS = '.simple-topbar, .ledger-topbar, .underline-tabs, .bottomnav';
-let repaintRaf = 0;
-function repaintFixedBars() {
-  cancelAnimationFrame(repaintRaf);
-  repaintRaf = requestAnimationFrame(() => {
-    document.querySelectorAll(FIXED_BARS).forEach((el) => {
-      const prev = el.style.display;
-      el.style.display = 'none';
-      void el.offsetHeight; // 강제 레이아웃
-      el.style.display = prev;
-    });
-  });
-}
+import { repaintFixedBars } from './lib/repaintFixedBars.js';
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') repaintFixedBars(); });
 window.addEventListener('pageshow', repaintFixedBars);
 window.addEventListener('orientationchange', repaintFixedBars);

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Outlet, NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../lib/auth.jsx';
+import { repaintFixedBars } from '../lib/repaintFixedBars.js';
 import { db } from '../lib/db.js';
 import { syncPushSubscription } from '../lib/push.js';
 
@@ -47,7 +48,7 @@ export default function Layout() {
 
   // iOS Safari: 기록 입력·수정 후 돌아오면 목록 카드가 그려지지 않고(상단바·배경만) 화면을 살짝 쓸어야
   // 보이는 문제 — 내용 높이가 바뀌거나 페이지를 옮길 때 다시 그리도록 살짝 밀어 준다(스크롤 1px 왕복 +
-  // 투명도 토글. transform 은 position:fixed 자식을 깨뜨려 쓰지 않음).
+  // 고정 바 다시 그리기. transform·opacity 는 position:fixed 자식을 깨뜨려 쓰지 않음).
   const containerRef = useRef(null);
   useEffect(() => {
     const el = containerRef.current;
@@ -56,13 +57,14 @@ export default function Layout() {
     const nudge = () => {
       cancelAnimationFrame(raf1); cancelAnimationFrame(raf2);
       raf1 = requestAnimationFrame(() => {
-        el.style.opacity = '0.999';
-        // 상대 이동으로 왕복(다른 화면의 스크롤 복원 위치를 덮어쓰지 않도록)
+        // 상대 이동으로 왕복(다른 화면의 스크롤 복원 위치를 덮어쓰지 않도록).
+        // 예전엔 이때 이 컨테이너에 opacity 를 잠깐 줬는데, 그 안의 position:fixed 상단바가 iOS 에서
+        // 스크롤 중 합성 레이어 기준으로 그려져 화면 중간에 남는 원인이 되어 뺐다.
         const d = window.scrollY > 0 ? -1 : 1;
         window.scrollBy(0, d);
         raf2 = requestAnimationFrame(() => {
-          el.style.opacity = '';
           window.scrollBy(0, -d);
+          repaintFixedBars(); // 고정 바도 지금 위치로 다시 그림
         });
       });
     };
