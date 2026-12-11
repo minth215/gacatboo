@@ -6,7 +6,7 @@ import { useDragReorder } from '../lib/useDragReorder.js';
 import PageHeader from '../components/PageHeader.jsx';
 import Spinner from '../components/Spinner.jsx';
 import { tileBg, DayCardRow } from '../components/TransactionList.jsx';
-import { CategoryFields, IS_SETTLE, LOCKED, DUP_MSGS, dupMsgOf } from './CategoryManage.jsx';
+import { CategoryFields, IS_SETTLE, LOCKED, NO_SUBS, DUP_MSGS, dupMsgOf } from './CategoryManage.jsx';
 import SubCategoryAddModal from '../components/SubCategoryAddModal.jsx';
 
 // 분류 수정 페이지(0145): 위쪽은 분류 설정(이모지·이름·색), 아래는 소분류 목록(추가·이름 바로 수정·삭제·순서).
@@ -63,8 +63,8 @@ export default function CategoryEdit({ admin = false }) {
 
   // 이름 입력 잠금: 사용자는 고정 항목, 관리자는 "정산"만
   const nameDisabled = !!editor && (admin ? editor.settle : editor.locked);
-  // 소분류: 고정 항목이 아닐 때만
-  const canHaveSubs = !!editor && !editor.settle && !(cat && LOCKED(cat, type));
+  // 소분류: 고정 항목도 가능(이름만 못 바꿈) — 수입 "정산"·지출 "결제 대금"만 불가
+  const canHaveSubs = !!editor && !!cat && !NO_SUBS(cat, type);
 
   const save = async () => {
     const name = editor.name.trim();

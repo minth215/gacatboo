@@ -15,6 +15,9 @@ export const IS_SETTLE = (c, type) => (c.type || type) === 'income' && c.name ==
 // 고정 항목(0079 locked): 삭제·이름 변경 불가. 관리자는 분류 기본값 관리에서 토글로 지정.
 export const DUP_MSGS = ['동일한 이름의 분류가 존재합니다', '동일한 이름의 소분류가 존재합니다'];
 export const dupMsgOf = (e) => DUP_MSGS.find((m) => (e?.message || '').includes(m));
+// 소분류를 둘 수 없는 분류: 앱이 이름으로 찾는 수입 "정산"·지출 "결제 대금"(소분류를 고르면 정산·카드 대금 기능이 안 맞음).
+// 그 밖의 고정 항목은 이름만 못 바꾸고 소분류는 회원이 자유롭게 추가·수정·삭제
+export const NO_SUBS = (c, type) => IS_SETTLE(c, type) || ((c.type || type) === 'expense' && c.name === '결제 대금');
 export const LOCKED = (c, type) => !!c.locked || IS_SETTLE(c, type);
 
 // admin=true: 관리자 > 기타 관리 > 분류 기본값 관리(새 가입자에게 만들어 줄 분류). 수입/지출 탭으로 전환.
@@ -155,7 +158,7 @@ export default function CategoryManage({ admin = false }) {
                         </span>
                       )}
                     </span>
-                    {!locked && (
+                    {!NO_SUBS(c, type) && (
                       <button
                         className="row-icon-btn" aria-label="소분류 추가"
                         onClick={(e) => { e.stopPropagation(); setSubAddFor(c); }}
