@@ -1439,9 +1439,13 @@ export const DepositForm = forwardRef(function DepositForm({ initial, sub, cats:
   const memberOptions = (isOwner && !templateMode && members.length > 1)
     ? members.filter((m) => inRangeOn(m, f.date) || (editing && String(m.id) === String(f.memberId)))
     : members;
-  // 날짜를 바꿔 고른 멤버가 선택지에서 빠지면 선택 해제
+  // 날짜를 바꿔 고른 멤버가 선택지에서 빠지면 선택 해제 — 처음 열 때(정산 현황에서 스와이프로 넘어온 멤버 등)나
+  // 멤버 목록이 아직 안 왔을 때는 건드리지 않음(예전엔 이때 지워져서 첫 멤버로 바뀌었음)
+  const prevDateRef = useRef(f.date);
   useEffect(() => {
-    if (editing || !f.memberId || memberOptions.some((m) => String(m.id) === String(f.memberId))) return;
+    if (prevDateRef.current === f.date) return;
+    prevDateRef.current = f.date;
+    if (editing || !f.memberId || !members.length || memberOptions.some((m) => String(m.id) === String(f.memberId))) return;
     setF((x) => ({ ...x, memberId: '' }));
   }, [f.date]); // eslint-disable-line react-hooks/exhaustive-deps
   const [amountMeta, setAmountMeta] = useState(recordMeta);
