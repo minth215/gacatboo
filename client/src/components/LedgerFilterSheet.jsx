@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { dotDate } from '../lib/format.js';
 import { createPortal } from 'react-dom';
 
@@ -36,6 +36,15 @@ export default function LedgerFilterSheet({
   onApply, // "적용하기"(없으면 onClose) — 가계부 검색은 여기서 결과 표시
 }) {
   // 분류/원천은 한 번에 하나만 펼침('cat' | 'src' | null)
+  // 모두 해제("선택 안 함") 상태는 저장하지 않음 — 그 상태로 창을 닫으면 그 칸은 창을 열 때 값으로 되돌림
+  const openedWith = useRef({ type: filterType, cats: filterCats, srcs: filterSrcs });
+  const close = () => {
+    // 분류는 유형마다 다르므로 창에서 유형을 바꿨으면 "전체"로
+    const o = openedWith.current;
+    if (filterCats.includes(FILTER_NONE)) setFilterCats(o.type !== filterType || o.cats.includes(FILTER_NONE) ? [] : o.cats);
+    if (filterSrcs.includes(FILTER_NONE)) setFilterSrcs(o.srcs.includes(FILTER_NONE) ? [] : o.srcs);
+    onClose();
+  };
   // 모두 해제한 채로 "적용하기": 하나 이상 고르라는 토스트
   const [toast, setToast] = useState('');
   const [toastKey, setToastKey] = useState(0);
@@ -149,7 +158,7 @@ export default function LedgerFilterSheet({
 
   return createPortal(
     <div style={{ position: 'fixed', inset: 0, zIndex: 80 }}>
-      <div onClick={onClose} style={{ position: 'absolute', inset: 0, background: 'rgba(25,23,34,.42)' }} />
+      <div onClick={close} style={{ position: 'absolute', inset: 0, background: 'rgba(25,23,34,.42)' }} />
       <div className="ledger-filter-sheet" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '88%', background: 'var(--k-bg-fff)', borderRadius: '24px 24px 0 0', boxShadow: '0 -12px 32px rgb(var(--k-sh) / calc(.18 * var(--k-sha)))', padding: '10px 20px calc(24px + env(safe-area-inset-bottom))', animation: 'sheet-up .22s ease-out', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         <div style={{ width: 36, height: 4, borderRadius: 2, background: 'var(--k-bg-e4e2e7)', margin: '0 auto 14px', flex: 'none' }} />
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flex: 'none' }}>
