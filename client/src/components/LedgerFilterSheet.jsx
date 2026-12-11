@@ -30,7 +30,7 @@ const ChevRight = () => <svg width="13" style={{ flex: "none" }} viewBox="0 0 24
 
 export default function LedgerFilterSheet({
   categories, // [{ key: 분류 id, name, emoji, items: [{ key: 소분류 id, label }] }]
-  sourceGroups, // [{ name, items: [name] }]
+  sourceGroups, // [{ key: 원천 그룹 id, name, items: [{ key: 원천 id, label }] }]
   filterType: appliedType, setFilterType: commitType, filterCats: appliedCats, setFilterCats: commitCats, filterSrcs: appliedSrcs, setFilterSrcs: commitSrcs,
   onClose,
   onApply, // "적용하기"(없으면 onClose) — 가계부 검색은 여기서 결과 표시
@@ -70,7 +70,7 @@ export default function LedgerFilterSheet({
   };
 
   // 상위-하위 목록을 { key, label, emoji, items: [{ key, label }] } 로 맞춤.
-  // 분류(0145)는 분류 id 로 고르고(이름이 같은 다른 분류·소분류는 따로), 원천은 예전처럼 이름으로.
+  // 분류·원천 모두 id 로 고름(이름이 같은 다른 분류·원천은 따로).
   const norm = (g) => ({
     key: g.key ?? g.name, label: g.name, emoji: g.emoji || '',
     items: (g.items || []).map((it) => (typeof it === 'object' ? it : { key: it, label: it })),

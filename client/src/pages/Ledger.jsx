@@ -246,7 +246,18 @@ export default function Ledger() {
     return list.some((id) => { const c = catById.get(id); return c && c.type === t.type && c.name === (t.category_name || ''); });
   };
   const searchFilterCategories = filterCategories;
-  const filterSourceGroups = useMemo(() => srcTree.map((t) => ({ name: t.name, items: (t.children || []).map((c) => c.name) })), [srcTree]);
+  // 원천 필터도 원천 id 로 고름 — 다른 원천 그룹의 같은 이름 원천은 따로 체크
+  const filterSourceGroups = useMemo(() => srcTree.map((t) => ({ key: t.id, name: t.name, items: (t.children || []).map((c) => ({ key: c.id, label: c.name })) })), [srcTree]);
+  const srcById = useMemo(() => new Map(srcTree.flatMap((t) => [t, ...(t.children || [])]).map((x) => [x.id, x])), [srcTree]);
+  // 기록의 원천 id(이체는 입금 원천, 온누리 가맹점은 차감된 디지털 온누리 원천도)로 비교.
+  // 원천 id 없이 이름만 있는 기록(그룹 미러 등)만 고른 원천의 이름으로
+  const srcMatch = (list, t) => {
+    const ids = [t.source_id, t.type === 'transfer' ? t.to_source_id : null, t.onnuri_deduct_source_id].filter((v) => v != null);
+    if (ids.some((id) => list.includes(id))) return true;
+    if (t.source_id != null) return false;
+    const names = new Set(list.map((id) => srcById.get(id)?.name).filter(Boolean));
+    return names.has(t.source_name || '') || (t.type === 'transfer' && t.to_source_id == null && names.has(t.to_source_name || ''));
+  };
 
   const monthActive = typeFilter !== 'all' || catFilter.length > 0 || srcFilter.length > 0;
   const searchActive = !!(sType !== 'all' || sCat.length || sSrc.length);
@@ -256,9 +267,9 @@ export default function Ledger() {
     if (typeFilter !== 'all' && t.type !== typeFilter) return false;
     if (catFilter.length && !catMatch(catFilter, t)) return false;
     // 온누리 가맹점 지출은 디지털 온누리로 차감된 금액이 있으면 디지털 온누리 원천으로도 검색
-    if (srcFilter.length && !srcFilter.includes(t.source_name || '') && !(t.type === 'transfer' && srcFilter.includes(t.to_source_name || '')) && !(t.onnuri_deduct_source_name && srcFilter.includes(t.onnuri_deduct_source_name))) return false;
+    if (srcFilter.length && !srcMatch(srcFilter, t)) return false;
     return true;
-  }), [txs, typeFilter, catFilter, srcFilter, catById]);
+  }), [txs, typeFilter, catFilter, srcFilter, catById, srcById]);
   // 상단 수입/지출/합계: 필터 결과 기준. "집계 포함" OFF 원천의 기록(·집계 제외 디지털 온누리 차감분)은 제외
   const summary = useMemo(() => {
     const { map, excessMap } = settleMaps;
@@ -288,13 +299,13 @@ export default function Ledger() {
     const term = submittedQ.toLowerCase();
     return sResults.filter((t) => {
       if (sCat.length && !catMatch(sCat, t)) return false;
-      if (sSrc.length && !sSrc.includes(t.source_name || '') && !(t.type === 'transfer' && sSrc.includes(t.to_source_name || '')) && !(t.onnuri_deduct_source_name && sSrc.includes(t.onnuri_deduct_source_name))) return false;
+      if (sSrc.length && !srcMatch(sSrc, t)) return false;
       if (!term) return true;
       // 검색어는 내용·메모·세부 항목명(items[].name)만 비교(분류·원천은 필터로)
       const itemNames = Array.isArray(t.items) ? t.items.map((it) => it?.name) : [];
       return [t.content, t.memo, ...itemNames].filter(Boolean).join(' ').toLowerCase().includes(term);
     });
-  }, [sResults, submittedQ, sCat, sSrc, catById]);
+  }, [sResults, submittedQ, sCat, sSrc, catById, srcById]);
   // 검색 결과는 20건씩 보여 주고, 목록 끝(sentinel)이 보이면 20건 더
   const SEARCH_PAGE = 20;
   const [sVisible, setSVisible] = useState(SEARCH_PAGE);
