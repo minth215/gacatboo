@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { dotDate } from '../lib/format.js';
 import { createPortal } from 'react-dom';
 
 // 가계부 필터 하단 모달(시안 2a 그대로). 유형(전체/수입/지출/이체)은 하나만, 분류(대분류-소분류)·원천(원천 그룹-원천)은 체크 목록으로 여러 개 선택.
-// 선택은 바로 반영되고 "적용하기"는 모달만 닫는다. 초기화는 전체 해제.
+// 고른 값은 "적용하기"를 눌러야 반영(그냥 닫으면 버림). 초기화는 창 안의 선택만 처음 상태로.
 const TYPES = [{ key: 'all', label: '전체' }, { key: 'income', label: '수입' }, { key: 'expense', label: '지출' }, { key: 'transfer', label: '이체' }];
 // 기간 선택 날짜 입력(가계부 검색 결과의 컨트롤 바에서 사용, 통계 페이지 "기간 선택" 컨트롤 바와 동일): 보이는 글자는 직접 그리고,
 // 실제 <input type="date">를 영역 전체에 투명하게 덮어 탭만 받게 한다.
@@ -31,20 +31,16 @@ const ChevRight = () => <svg width="13" style={{ flex: "none" }} viewBox="0 0 24
 export default function LedgerFilterSheet({
   categories, // [{ key: 분류 id, name, emoji, items: [{ key: 소분류 id, label }] }]
   sourceGroups, // [{ name, items: [name] }]
-  filterType, setFilterType, filterCats, setFilterCats, filterSrcs, setFilterSrcs,
+  filterType: appliedType, setFilterType: commitType, filterCats: appliedCats, setFilterCats: commitCats, filterSrcs: appliedSrcs, setFilterSrcs: commitSrcs,
   onClose,
   onApply, // "적용하기"(없으면 onClose) — 가계부 검색은 여기서 결과 표시
 }) {
   // 분류/원천은 한 번에 하나만 펼침('cat' | 'src' | null)
-  // 모두 해제("선택 안 함") 상태는 저장하지 않음 — 그 상태로 창을 닫으면 그 칸은 창을 열 때 값으로 되돌림
-  const openedWith = useRef({ type: filterType, cats: filterCats, srcs: filterSrcs });
-  const close = () => {
-    // 분류는 유형마다 다르므로 창에서 유형을 바꿨으면 "전체"로
-    const o = openedWith.current;
-    if (filterCats.includes(FILTER_NONE)) setFilterCats(o.type !== filterType || o.cats.includes(FILTER_NONE) ? [] : o.cats);
-    if (filterSrcs.includes(FILTER_NONE)) setFilterSrcs(o.srcs.includes(FILTER_NONE) ? [] : o.srcs);
-    onClose();
-  };
+  // 창 안에서 고르는 값은 작업본 — "적용하기"를 눌렀을 때만 반영, 그냥 닫으면 버림
+  const [filterType, setFilterType] = useState(appliedType);
+  const [filterCats, setFilterCats] = useState(appliedCats);
+  const [filterSrcs, setFilterSrcs] = useState(appliedSrcs);
+  const close = () => onClose();
   // 모두 해제한 채로 "적용하기": 하나 이상 고르라는 토스트
   const [toast, setToast] = useState('');
   const [toastKey, setToastKey] = useState(0);
@@ -53,6 +49,7 @@ export default function LedgerFilterSheet({
     const msg = (showCategory && filterCats.includes(FILTER_NONE)) ? '한 개 이상의 분류를 선택해 주세요'
       : filterSrcs.includes(FILTER_NONE) ? '한 개 이상의 원천을 선택해 주세요' : '';
     if (msg) { setToast(msg); setToastKey((k) => k + 1); return; }
+    commitType(filterType); commitCats(filterCats); commitSrcs(filterSrcs);
     (onApply || onClose)();
   };
   // 처음 펼침: 전체 탭이면 원천, 수입/지출/이체 탭이면 분류
