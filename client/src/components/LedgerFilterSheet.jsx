@@ -75,7 +75,8 @@ export default function LedgerFilterSheet({
     key: g.key ?? g.name, label: g.name, emoji: g.emoji || '',
     items: (g.items || []).map((it) => (typeof it === 'object' ? it : { key: it, label: it })),
   });
-  const catGroups = categories.map(norm);
+  // 창 안에서 고른 탭(수입/지출/이체)의 분류만
+  const catGroups = categories.filter((c) => !c.type || c.type === filterType).map(norm);
   const srcGroups = sourceGroups.map(norm);
 
   // 라벨 옆 요약(목록 순서): 하위가 모두 선택된 상위는 상위 이름으로 묶어 표기

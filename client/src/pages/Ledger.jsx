@@ -235,16 +235,17 @@ export default function Ledger() {
   // 필터의 분류는 분류 id 로 고름 — 이름이 같은 다른 분류·소분류는 따로 체크(items: 소분류)
   const categoriesFor = useCallback((t) => catList
     .filter((c) => (t === 'income' || t === 'expense' || t === 'transfer') ? c.type === t : true)
-    .map((c) => ({ key: c.id, name: c.name, emoji: c.emoji || '', items: (c.children || []).map((x) => ({ key: x.id, label: x.name })) })),
+    .map((c) => ({ key: c.id, type: c.type, name: c.name, emoji: c.emoji || '', items: (c.children || []).map((x) => ({ key: x.id, label: x.name })) })),
   [catList]);
   const catById = useMemo(() => new Map(flatCategories(catList).map((c) => [c.id, c])), [catList]);
-  const filterCategories = useMemo(() => categoriesFor(typeFilter), [categoriesFor, typeFilter]);
+  // 필터 창에는 모든 유형의 분류를 넘기고, 창 안에서 고른 탭(수입/지출/이체)의 분류만 보여 줌
+  const filterCategories = useMemo(() => categoriesFor('all'), [categoriesFor]);
   // 분류 필터(고른 분류 id): 기록의 분류 id 로 비교, 분류 id 가 없는 기록(그룹 미러 등)만 같은 유형·이름으로
   const catMatch = (list, t) => {
     if (t.category_id != null && catById.has(t.category_id)) return list.includes(t.category_id);
     return list.some((id) => { const c = catById.get(id); return c && c.type === t.type && c.name === (t.category_name || ''); });
   };
-  const searchFilterCategories = useMemo(() => categoriesFor(sType), [categoriesFor, sType]);
+  const searchFilterCategories = filterCategories;
   const filterSourceGroups = useMemo(() => srcTree.map((t) => ({ name: t.name, items: (t.children || []).map((c) => c.name) })), [srcTree]);
 
   const monthActive = typeFilter !== 'all' || catFilter.length > 0 || srcFilter.length > 0;
