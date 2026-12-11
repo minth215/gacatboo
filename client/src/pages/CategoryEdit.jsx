@@ -103,7 +103,7 @@ export default function CategoryEdit({ admin = false }) {
     return true;
   };
   const delSub = (x) => {
-    if (!confirm(`'${x.name.trim() || x.orig}' 소분류를 삭제할까요?`)) return;
+    // 확인 없이 목록에서만 빼고, 실제 삭제는 "저장"을 눌렀을 때
     if (!x.isNew) setRemovedIds((r) => [...r, x.id]);
     setSubs((list) => list.filter((y) => y.id !== x.id));
     setOpenId(null);
