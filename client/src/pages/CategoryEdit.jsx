@@ -38,6 +38,8 @@ export default function CategoryEdit({ admin = false }) {
   const [removedIds, setRemovedIds] = useState([]);
   const [addOpen, setAddOpen] = useState(false);
   const inputRefs = useRef({});
+  // 이름 입력은 카드를 눌러 포커스된 동안만 터치를 받음 — 평소엔 카드 전체가 스와이프(삭제)·탭을 받도록
+  const [editingId, setEditingId] = useState(null);
   const [openId, setOpenId] = useState(null);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState('');
@@ -149,10 +151,11 @@ export default function CategoryEdit({ admin = false }) {
                         ref={(el) => { inputRefs.current[x.id] = el; }}
                         type="text" value={x.name} placeholder={x.orig || '소분류 이름'}
                         onChange={(e) => renameSub(x, e.target.value)}
-                        onBlur={() => { if (!x.name.trim()) renameSub(x, x.orig || ''); }}
+                        onFocus={() => setEditingId(x.id)}
+                        onBlur={() => { setEditingId(null); if (!x.name.trim()) renameSub(x, x.orig || ''); }}
                         onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
                         onClick={(e) => e.stopPropagation()}
-                        style={{ flex: 1, minWidth: 0, border: 'none', outline: 'none', background: 'transparent', padding: 0, margin: 0, fontFamily: 'inherit', fontSize: 13.75, fontWeight: 600, lineHeight: '19px', height: 19, color: 'var(--k-tx-191722)', borderRadius: 0, WebkitAppearance: 'none', appearance: 'none' }}
+                        style={{ flex: 1, minWidth: 0, border: 'none', outline: 'none', background: 'transparent', padding: 0, margin: 0, fontFamily: 'inherit', fontSize: 13.75, fontWeight: 600, lineHeight: '19px', height: 19, color: 'var(--k-tx-191722)', borderRadius: 0, WebkitAppearance: 'none', appearance: 'none', pointerEvents: editingId === x.id ? 'auto' : 'none' }}
                       />
                     </span>
                     <span

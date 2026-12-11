@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { dotDate } from '../lib/format.js';
 import { createPortal } from 'react-dom';
 
@@ -36,6 +36,16 @@ export default function LedgerFilterSheet({
   onApply, // "적용하기"(없으면 onClose) — 가계부 검색은 여기서 결과 표시
 }) {
   // 분류/원천은 한 번에 하나만 펼침('cat' | 'src' | null)
+  // 모두 해제한 채로 "적용하기": 하나 이상 고르라는 토스트
+  const [toast, setToast] = useState('');
+  const [toastKey, setToastKey] = useState(0);
+  useEffect(() => { if (!toast) return undefined; const t = setTimeout(() => setToast(''), 2000); return () => clearTimeout(t); }, [toast, toastKey]);
+  const apply = () => {
+    const msg = (showCategory && filterCats.includes(FILTER_NONE)) ? '한 개 이상의 분류를 선택해 주세요'
+      : filterSrcs.includes(FILTER_NONE) ? '한 개 이상의 원천을 선택해 주세요' : '';
+    if (msg) { setToast(msg); setToastKey((k) => k + 1); return; }
+    (onApply || onClose)();
+  };
   // 처음 펼침: 전체 탭이면 원천, 수입/지출/이체 탭이면 분류
   const [expanded, setExpanded] = useState(() => (filterType === 'all' ? 'src' : 'cat'));
   const catExpanded = expanded === 'cat';
@@ -177,8 +187,9 @@ export default function LedgerFilterSheet({
         </button>
         {srcExpanded && checkRows(srcRows)}
 
-        <button type="button" onClick={onApply || onClose} style={{ flex: 'none', marginTop: 26, width: '100%', fontFamily: 'inherit', height: 52, border: 'none', borderRadius: 999, background: 'var(--k-bg-191722)', color: 'var(--k-onink-fff)', fontSize: 14, fontWeight: 700, cursor: 'pointer' }}>적용하기</button>
+        <button type="button" onClick={apply} style={{ flex: 'none', marginTop: 26, width: '100%', fontFamily: 'inherit', height: 52, border: 'none', borderRadius: 999, background: 'var(--k-bg-191722)', color: 'var(--k-onink-fff)', fontSize: 14, fontWeight: 700, cursor: 'pointer' }}>적용하기</button>
       </div>
+      {toast && <div key={toastKey} className="settle-toast" style={{ zIndex: 90 }}>{toast}</div>}
     </div>,
     document.body
   );
