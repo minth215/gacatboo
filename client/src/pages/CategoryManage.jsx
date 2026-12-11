@@ -14,7 +14,9 @@ export const PALETTE = ['#FFE9EF', '#FDF1E2', '#E6F0F9', '#EEECFC', '#DFFAF5', '
 export const IS_SETTLE = (c, type) => (c.type || type) === 'income' && c.name === '정산';
 // 고정 항목(0079 locked): 삭제·이름 변경 불가. 관리자는 분류 기본값 관리에서 토글로 지정.
 export const DUP_MSGS = ['동일한 이름의 분류가 존재합니다', '동일한 이름의 소분류가 존재합니다'];
-export const dupMsgOf = (e) => DUP_MSGS.find((m) => (e?.message || '').includes(m));
+// 토스트로 보여 줄 서버 오류(이름 중복 0147, 반복 항목에서 사용 중 0150)
+export const IN_RULE_MSG = '반복 항목에서 사용 중이므로 삭제할 수 없습니다';
+export const dupMsgOf = (e) => [...DUP_MSGS, IN_RULE_MSG].find((m) => (e?.message || '').includes(m));
 // 소분류를 둘 수 없는 분류: 앱이 이름으로 찾는 수입 "정산"·지출 "결제 대금"(소분류를 고르면 정산·카드 대금 기능이 안 맞음).
 // 그 밖의 고정 항목은 이름만 못 바꾸고 소분류는 회원이 자유롭게 추가·수정·삭제
 export const NO_SUBS = (c, type) => IS_SETTLE(c, type) || ((c.type || type) === 'expense' && c.name === '결제 대금');
@@ -101,7 +103,7 @@ export default function CategoryManage({ admin = false }) {
   };
   const del = async (c) => {
     if (!confirm(`'${c.name}'${c.children?.length ? ' 및 소분류' : ''} 분류를 삭제할까요?`)) return;
-    try { await api.remove(c.id); setOpenId(null); load(); } catch (e) { alert(e.message); }
+    try { await api.remove(c.id); setOpenId(null); load(); } catch (e) { const m = dupMsgOf(e); if (m) showToast(m); else alert(e.message); }
   };
 
   const { dragId, setRowRef, startDrag } = useDragReorder(categories, setCategories, async (ids) => {

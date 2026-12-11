@@ -36,7 +36,14 @@ export default function SourceManage({ admin = false }) {
   const load = useCallback(() => api.list().then(({ tree }) => setSources(tree)).catch((e) => alert(e.message)), [admin]);
   useEffect(() => { load(); }, [load]);
 
-  const wrap = (p) => p.catch((e) => alert(e.message));
+  // 반복 항목에서 쓰는 원천은 삭제 불가(0150) — 토스트
+  const [toast, setToast] = useState('');
+  const [toastKey, setToastKey] = useState(0);
+  useEffect(() => { if (!toast) return undefined; const t = setTimeout(() => setToast(''), 2000); return () => clearTimeout(t); }, [toast, toastKey]);
+  const wrap = (p) => p.catch((e) => {
+    if ((e.message || '').includes('반복 항목에서 사용 중이므로 삭제할 수 없습니다')) { setToast('반복 항목에서 사용 중이므로 삭제할 수 없습니다'); setToastKey((k) => k + 1); setOpenId(null); }
+    else alert(e.message);
+  });
 
   // 추가/수정은 별도 페이지(SourceEdit)
   const base = admin ? '/admin/defaults/sources' : '/settings/sources';
@@ -120,6 +127,8 @@ export default function SourceManage({ admin = false }) {
           </div>
         );
       })}
+
+      {toast && <div key={toastKey} className="settle-toast">{toast}</div>}
 
       {/* 삭제된 원천(0142): 누르면 삭제된 원천 페이지(복원) */}
       {!admin && (
