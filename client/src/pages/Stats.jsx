@@ -104,7 +104,9 @@ const splitOnnuri = (list) => list.flatMap((r) => {
 });
 // "집계 포함" OFF 원천: 분류별/항목별 통계에서 제외, 원천별 통계에는 포함(회색 표시)
 // "결제 대금" 분류 기록(카드 대금 납부)은 지출 반영 시점과 무관하게 통계에서 제외
-const rowsForView = (list, view) => {
+// 이체 탭: 이체 기록 그대로(환율 차액을 수입/지출로 바꾸지 않음). 금액은 출금 금액(원화), 원천별은 출금 원천 기준
+const rowsForView = (list, view, tab) => {
+  if (tab === 'transfer') return list.filter((r) => r.type === 'transfer' && (view === 'source' || !r.excluded));
   const base = list.filter((r) => !isCardBill(r));
   return view === 'source' ? splitOnnuri(base.map(withTransferDiff)) : countedRows(base);
 };
@@ -136,7 +138,7 @@ export default function Stats() {
     return [...set].sort((a, b) => a - b).map(String);
   }, [year]);
 
-  const [tab, setTab] = useState(() => restoreRef.current?.tab ?? 'expense'); // expense | income
+  const [tab, setTab] = useState(() => restoreRef.current?.tab ?? 'expense'); // expense | income | transfer
   const [statView, setStatView] = useState(() => restoreRef.current?.statView ?? 'category'); // category | source | item
   // 분류별 보기에서만 쓰는 "정산 반영" 토글. On(기본)이면 정산 상계 반영, Off 면 원천별·항목별처럼 원금 그대로.
   // 기본값: 설정 > 가계부 커스터마이즈(분류별 통계 정산 반영 / 기본 뷰 / 예산 바 보기)
@@ -228,7 +230,7 @@ export default function Stats() {
   // ---------- 집계 ----------
   const groups = useMemo(() => {
     const map = new Map();
-    rowsForView(rows, statView).filter((r) => r.type === tab && statAmount(r, statView, settleReflect) > 0 && !(statView === 'source' && !showExcluded && r.excluded)).forEach((r) => {
+    rowsForView(rows, statView, tab).filter((r) => r.type === tab && statAmount(r, statView, settleReflect) > 0 && !(statView === 'source' && !showExcluded && r.excluded)).forEach((r) => {
       const { key, name } = groupKeyOf(r, statView);
       const cur = map.get(key) || { key, name, total: 0, count: 0, sourceId: r.source_id ?? null, excluded: statView === 'source' && !!r.excluded };
       cur.total += statAmount(r, statView, settleReflect);
@@ -442,7 +444,7 @@ export default function Stats() {
 
   const chartPoints = useMemo(() => {
     if (!detail || !chartMeta) return [];
-    const mine = rowsForView(chartRows, detail.view).filter((r) => r.type === tab && statAmount(r, detail.view, settleReflect) > 0 && matchesDetail(r, detail));
+    const mine = rowsForView(chartRows, detail.view, tab).filter((r) => r.type === tab && statAmount(r, detail.view, settleReflect) > 0 && matchesDetail(r, detail));
     return chartMeta.anchors.map((a, i) => {
       const b = periodBounds(chartMeta.unit, a);
       const amount = mine.filter((r) => r.date >= b.start && r.date < b.endExclusive)
@@ -465,7 +467,7 @@ export default function Stats() {
 
   const detailTxs = useMemo(() => {
     if (!detail) return [];
-    const list = rowsForView(rows, detail.view).filter((r) => r.type === tab && statAmount(r, detail.view, settleReflect) > 0 && matchesDetail(r, detail));
+    const list = rowsForView(rows, detail.view, tab).filter((r) => r.type === tab && statAmount(r, detail.view, settleReflect) > 0 && matchesDetail(r, detail));
     if (detail.view !== 'source') return list;
     // 원천별 상세: 디지털 온누리로 전액 결제된 카드 결제도 그 카드 목록에 회색으로 함께(그래프 금액엔 미포함)
     const fullOnnuri = rows.filter((r) => r.type === tab && !isCardBill(r) && Number(r.onnuri_deduct) > 0
@@ -667,7 +669,7 @@ export default function Stats() {
           <CatMascot width={70} />
         </div>
         <div style={{ display: 'flex', background: 'var(--k-bg-f4f2f0)', borderRadius: 999, padding: 4 }}>
-          {[['income', '수입'], ['expense', '지출']].map(([t, label]) => (
+          {[['income', '수입'], ['expense', '지출'], ['transfer', '이체']].map(([t, label]) => (
             <button key={t} onClick={() => setTab(t)} style={{
               flex: 1, border: 'none', borderRadius: 999, padding: '11px 0', fontFamily: 'inherit',
               fontSize: 13.25, fontWeight: 700, cursor: 'pointer',
@@ -765,7 +767,7 @@ export default function Stats() {
                 position: 'absolute', inset: 20, borderRadius: '50%', display: 'flex',
                 flexDirection: 'column', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none',
               }}>
-                <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--k-tx-a29ead)' }}>{tab === 'expense' ? '총 지출' : '총 수입'}</span>
+                <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--k-tx-a29ead)' }}>{{ expense: '총 지출', income: '총 수입', transfer: '총 이체' }[tab]}</span>
                 <span style={{ marginTop: 3, fontSize: 16.5, fontWeight: 800, color: 'var(--k-tx-191722)' }}>{fmtP(total)}</span>
               </div>
             </div>
