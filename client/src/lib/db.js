@@ -37,7 +37,8 @@ function installmentGroupFilter(q, t) {
 // 다른 회원의 원천이라 조인되지 않으면 기록에 저장된 이름(source_name 스냅샷)을 그대로 쓴다(currentNames).
 // cat: 분류도 분류 id 로 분류 테이블과 조인(0153) — 내 분류면 지금 이름·이모지·색(삭제한 분류도 찾아짐).
 // 다른 회원의 분류(그룹 탭에서 보는 남의 기록)나 id 없이 이름만 있는 기록(총무가 대신 입력)은 저장된 이름을 그대로 쓴다.
-const CAT_JOIN = 'cat:categories!category_id(name, emoji, color, deleted_at, parent:categories!parent_id(name, emoji, color))';
+// 대분류는 parent:parent_id(...) — 자기 참조에서 categories!parent_id 로 쓰면 반대 방향(소분류 배열)이 와서 이모지가 비게 됨
+const CAT_JOIN = 'cat:categories!category_id(name, emoji, color, deleted_at, parent:parent_id(name, emoji, color))';
 const TX_SELECT = `*, group:groups(name, category), recurring:recurring_rules(id, label, freq_unit, freq_interval, weekdays), src:sources!source_id(name), to_src:sources!to_source_id(name), ${CAT_JOIN}`;
 
 // 조인한 분류로 category_name/emoji/color 를 덮어씀(조인되지 않으면 저장된 값 유지).
@@ -46,7 +47,7 @@ function currentCategory(r) {
   if (!r || !('cat' in r)) return r;
   const { cat, ...rest } = r;
   if (!cat) return rest;
-  const par = cat.parent;
+  const par = Array.isArray(cat.parent) ? null : cat.parent;
   return {
     ...rest,
     _category_name_saved: r.category_name,
