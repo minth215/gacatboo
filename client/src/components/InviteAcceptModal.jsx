@@ -20,8 +20,11 @@ export function useInviteAccept({ onAccepted } = {}) {
     if (!memberId || busy) return;
     try {
       const [info, { tree: t, flat }] = await Promise.all([db.getGroupInviteInfo(memberId), db.listSources()]);
-      setTree(t);
-      const primary = primarySettleSource(flat) || flat.find((x) => x.parent_id != null && x.is_primary_payment);
+      // 공금 통장(총무 통장·멤버 사본)은 공금 그룹 안에서만 쓰므로 송금 수단 선택지에서 제외
+      const isPool = (x) => !!(x.pool_group_id || x.pool_origin_id);
+      setTree(t.map((g) => ({ ...g, children: (g.children || []).filter((c) => !isPool(c)) })));
+      const ok = flat.filter((x) => !isPool(x));
+      const primary = primarySettleSource(ok) || ok.find((x) => x.parent_id != null && x.is_primary_payment);
       setState({ memberId, groupName: info?.group_name || '', category: info?.category || '', nickname: info?.nickname || '', sourceId: primary ? String(primary.id) : '', ...(keep || {}) });
     } catch (e) { alert(e.message); }
   };
