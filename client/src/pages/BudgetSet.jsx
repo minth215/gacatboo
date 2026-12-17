@@ -5,7 +5,8 @@ import { useAuth } from '../lib/auth.jsx';
 import { fmtNum, currentYear } from '../lib/format.js';
 import PageHeader from '../components/PageHeader.jsx';
 import Spinner from '../components/Spinner.jsx';
-import { findBudgetConflict } from '../lib/budget.js';
+import { findBudgetConflict, findSubConflicts } from '../lib/budget.js';
+import ConfirmModal from '../components/ConfirmModal.jsx';
 
 const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
 const onlyDigits = (v) => v.replace(/[^0-9]/g, '').replace(/^0+(?=\d)/, '');
@@ -43,6 +44,8 @@ function AmountField({ value, placeholder, onChange, onBlur }) {
 
 // /settings/budget/:type/:categoryId — categoryId 가 'total' 이면 그 종류(수입/지출)의 전체 예산.
 // 전체 예산은 그 달 분류별 예산 합보다 커야 해서, 어느 쪽을 바꾸든 저장 전에 검사한다(어긋나면 되돌림).
+// 소분류 예산: 소분류 예산의 합은 대분류(전체) 예산을 넘을 수 없음 — 넘으면 대분류 예산을 그 합으로 늘릴지 확인.
+// 대분류 예산만, 또는 소분류 예산만 정해도 됨(대분류 예산이 없으면 소분류 예산 합이 그 분류의 예산).
 export default function BudgetSet() {
   const { type, categoryId } = useParams();
   const isTotal = categoryId === 'total';
@@ -62,7 +65,8 @@ export default function BudgetSet() {
   const [toastKey, setToastKey] = useState(0);
   const showToast = (m) => { setToast(m); setToastKey((k) => k + 1); };
   useEffect(() => { if (!toast) return undefined; const t = setTimeout(() => setToast(''), 2600); return () => clearTimeout(t); }, [toast, toastKey]);
-  const [catIds, setCatIds] = useState([]);
+  const [cats, setCats] = useState([]); // 이 종류의 대분류(children = 소분류)
+  const [ask, setAsk] = useState(null); // { message, resolve } 확인 모달
   const [catRows, setCatRows] = useState([]);
   const [totalRows, setTotalRows] = useState([]);
 
@@ -91,7 +95,7 @@ export default function BudgetSet() {
       db.listTotalBudgetsForYear(Number(year), type),
     ]).then(([cat, cats, allCatRows, tRows]) => {
       setCategory(cat);
-      setCatIds(cats.map((c) => c.id));
+      setCats(cats);
       setCatRows(allCatRows);
       setTotalRows(tRows);
       const rows = isTotal ? tRows : allCatRows.filter((r) => r.category_id === cid);
@@ -106,20 +110,53 @@ export default function BudgetSet() {
 
   if (loading || !category) return <Spinner />;
 
-  // 바꾼 값을 반영했을 때 전체 예산 ≤ 분류별 합이 되는 달이 있으면 막고 되돌림
-  const violates = (month, v) => {
-    const y = Number(year);
-    const apply = (rows, match, extra) => [...rows.filter((r) => !match(r)), ...(v ? [{ ...extra, year: y, month, amount: Number(v) }] : [])];
-    const nextTotal = isTotal ? apply(totalRows, (r) => r.month === month, {}) : totalRows;
-    const nextCat = isTotal ? catRows : apply(catRows, (r) => r.category_id === cid && r.month === month, { category_id: cid });
-    const c = findBudgetConflict(nextTotal, nextCat, catIds);
-    if (!c) return false;
-    showToast(`${c.month}월 ${typeLabel} 전체 예산(${fmtNum(c.total)}원)은 분류별 예산 합계(${fmtNum(c.sum)}원)보다 커야 해요`);
-    // 입력값을 저장된 값으로 되돌림(다시 불러오지 않아 화면이 깜빡이지 않음)
+  const isSub = !isTotal && category.parent_id != null;
+  // 소분류가 있는 대분류(또는 이 소분류의 대분류)
+  const group = isTotal ? null : isSub ? cats.find((c) => c.id === category.parent_id) || null
+    : (cats.find((c) => c.id === cid && c.children?.length) || null);
+  const confirmAsync = (message) => new Promise((resolve) => setAsk({ message, resolve }));
+
+  // 입력값을 저장된 값으로 되돌림(다시 불러오지 않아 화면이 깜빡이지 않음)
+  const revert = (month) => {
     const own = (isTotal ? totalRows : catRows.filter((r) => r.category_id === cid));
     if (month === 0) { const b = own.find((r) => r.month === 0); setDefaultAmount(b ? String(b.amount) : ''); }
     else { const o = own.find((r) => r.month === month); setMonthAmounts((prev) => ({ ...prev, [month]: o ? String(o.amount) : '' })); }
-    return true;
+  };
+  const withRow = (rows, id, month, v) => [
+    ...rows.filter((r) => !(r.category_id === id && r.month === month)),
+    ...(v ? [{ category_id: id, year: Number(year), month, amount: Number(v) }] : []),
+  ];
+  // 바꾼 값을 반영해 검사. 막히면 null(입력은 되돌림), 통과하면 함께 저장할 대분류 예산 증액 목록([{ month, amount }])
+  const check = async (month, v) => {
+    const y = Number(year);
+    let nextTotal = totalRows; let nextCat = catRows; const extra = [];
+    if (isTotal) nextTotal = [...totalRows.filter((r) => r.month !== month), ...(v ? [{ year: y, month, amount: Number(v) }] : [])];
+    else {
+      nextCat = withRow(catRows, cid, month, v);
+      const conf = group ? findSubConflicts(nextCat, group) : [];
+      if (conf.length) {
+        const need = Math.max(...conf.map((c) => c.sum));
+        if (!isSub) {
+          showToast(`소분류 예산의 합(${fmtNum(need)}원)보다 작게 설정할 수 없어요`);
+          revert(month);
+          return null;
+        }
+        const ok = await confirmAsync(`${group.name} 소분류 예산의 합이 전체 예산을 초과합니다. 전체 예산을 ${fmtNum(need)}원으로 증액할까요?`);
+        if (!ok) { revert(month); return null; }
+        // 기본 예산을 따르는 달은 기본 예산을, 월별로 정한 달은 그 달 예산을 늘림
+        const baseConf = conf.filter((c) => !c.override);
+        if (baseConf.length) extra.push({ month: 0, amount: Math.max(...baseConf.map((c) => c.sum)) });
+        conf.filter((c) => c.override).forEach((c) => extra.push({ month: c.month, amount: c.sum }));
+        extra.forEach((e) => { nextCat = withRow(nextCat, group.id, e.month, e.amount); });
+      }
+    }
+    const c = findBudgetConflict(nextTotal, nextCat, cats);
+    if (c) {
+      showToast(`${c.month}월 ${typeLabel} 전체 예산(${fmtNum(c.total)}원)은 분류별 예산 합계(${fmtNum(c.sum)}원)보다 커야 해요`);
+      revert(month);
+      return null;
+    }
+    return extra;
   };
   const upsert = (m, v) => (isTotal ? db.upsertTotalBudget(user.id, type, Number(year), m, Number(v)) : db.upsertCategoryBudget(user.id, cid, Number(year), m, Number(v)));
   const remove = (m) => (isTotal ? db.deleteTotalBudget(type, Number(year), m) : db.deleteCategoryBudget(cid, Number(year), m));
@@ -129,25 +166,24 @@ export default function BudgetSet() {
     if (isTotal) setTotalRows((rows) => [...rows.filter((r) => r.month !== month), ...(v ? [{ year: y, month, amount: Number(v) }] : [])]);
     else setCatRows((rows) => [...rows.filter((r) => !(r.category_id === cid && r.month === month)), ...(v ? [{ category_id: cid, year: y, month, amount: Number(v) }] : [])]);
   };
-  const saveDefault = async () => {
-    if (violates(0, defaultAmount)) return;
+  const save = async (m, v) => {
+    const extra = await check(m, v);
+    if (!extra) return;
     try {
-      if (defaultAmount) await upsert(0, defaultAmount); else await remove(0);
-      syncLocal(0, defaultAmount);
-    } catch (e) { alert(e.message); load(); }
-  };
-  const saveMonth = async (m) => {
-    const v = monthAmounts[m];
-    if (violates(m, v)) return;
-    try {
+      // 대분류(전체) 예산을 먼저 늘린 뒤 소분류 예산 저장
+      for (const e of extra) await db.upsertCategoryBudget(user.id, group.id, Number(year), e.month, e.amount);
+      if (extra.length) setCatRows((rows) => extra.reduce((acc, e) => withRow(acc, group.id, e.month, e.amount), rows));
       if (v) await upsert(m, v); else await remove(m);
       syncLocal(m, v);
+      if (extra.length) showToast(`${group.name} 전체 예산을 늘렸어요`);
     } catch (e) { alert(e.message); load(); }
   };
+  const saveDefault = () => save(0, defaultAmount);
+  const saveMonth = (m) => save(m, monthAmounts[m]);
 
   return (
     <div style={{ padding: '44px 0 12px' }}>
-      <PageHeader title={isTotal ? `${typeLabel} 전체 예산 설정` : `${category.name} 예산 설정`} flat />
+      <PageHeader title={isTotal ? `${typeLabel} 전체 예산 설정` : group && !isSub ? `${category.name}(전체) 예산 설정` : `${category.name} 예산 설정`} flat />
 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
         <button aria-label="이전" onClick={() => setYearAndUrl(String(Number(year) - 1))} style={roundBtn}>{arrow('15 6 9 12 15 18')}</button>
@@ -181,6 +217,13 @@ export default function BudgetSet() {
         ))}
       </div>
       {toast && <div key={toastKey} className="settle-toast">{toast}</div>}
+      {ask && (
+        <ConfirmModal
+          message={ask.message}
+          onYes={() => { ask.resolve(true); setAsk(null); }}
+          onNo={() => { ask.resolve(false); setAsk(null); }}
+        />
+      )}
     </div>
   );
 }

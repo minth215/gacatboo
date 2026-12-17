@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { fmtP, fmtPUnit, getPrimary } from '../lib/primaryCurrency.js';
 import BudgetBar from '../components/BudgetBar.jsx';
-import { effectiveOf } from '../lib/budget.js';
+import { effectiveOf, catOwnBudget, catMonthBudget, subBudgetSum } from '../lib/budget.js';
 // 금액 단위(주 화폐가 원화면 "원")
 const unitLabel = () => (getPrimary().code === 'KRW' ? '원' : getPrimary().code);
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -277,15 +277,20 @@ export default function Stats() {
   };
 
   // 분류 카드의 예산: 그 달 재정의 ?? 그 해 기본(월=0). 연 기간은 12개월 예산의 합(설정된 달만).
+  // 소분류 예산(BudgetSet): 대분류 카드 = 대분류(전체) 예산, 없으면 소분류 예산 합.
+  // "소분류 적용"으로 나눠 볼 때 소분류 카드 = 그 소분류 예산, 대분류에 바로 기록된 몫 = 전체 예산 − 소분류 예산 합
   const budgetOf = (name) => {
     if (!showBudget || statView !== 'category' || budgetYear == null || !budgetRows.length) return null;
     const cat = allCats.find((c) => c.type === tab && c.name === name);
-    if (!cat) return null;
+    const sub = !cat && useSub ? allCats.filter((c) => c.type === tab).flatMap((c) => c.children || []).find((x) => x.name === name) : null;
+    if (!cat && !sub) return null;
     const monthBudget = (m) => {
-      const own = budgetRows.find((r) => r.category_id === cat.id && r.month === m);
-      if (own) return Number(own.amount);
-      const base = budgetRows.find((r) => r.category_id === cat.id && r.month === 0);
-      return base ? Number(base.amount) : null;
+      if (sub) return catOwnBudget(budgetRows, sub.id, m);
+      if (!useSub || !cat.children?.length) return catMonthBudget(budgetRows, cat, m);
+      const own = catOwnBudget(budgetRows, cat.id, m);
+      if (own == null) return null;
+      const left = own - (subBudgetSum(budgetRows, cat, m) || 0);
+      return left > 0 ? left : null;
     };
     const months = periodMode === 'month' ? [Number(month.slice(5, 7))] : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
     const vals = months.map(monthBudget).filter((v) => v != null);
