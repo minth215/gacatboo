@@ -48,7 +48,7 @@ export default function BudgetManage() {
   const ownBudget = (id) => catOwnBudget(budgetRows, id, monthNum);
   const amtText = (amt) => (
     <span style={{ fontSize: 13.5, fontWeight: 700, color: amt == null ? 'var(--k-tx-c7c3cc)' : 'var(--k-tx-191722)', whiteSpace: 'nowrap' }}>
-      {amt == null ? '-' : `${fmtNum(amt)}원`}
+      {amt == null ? '-' : `${fmtNum(amt)} 원`}
     </span>
   );
   const goSet = (id) => nav(`/settings/budget/${type}/${id}?year=${year}`);
@@ -98,7 +98,7 @@ export default function BudgetManage() {
                     style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 12, padding: '13px 16px', border: 'none', background: 'transparent', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left' }}
                   >
                     <span style={{ flex: 1, fontSize: 13.5, fontWeight: 700, color: 'var(--k-tx-191722)' }}>{type === 'income' ? '수입' : '지출'} 전체 예산</span>
-                    <span style={{ fontSize: 13.5, fontWeight: 700, color: total == null ? 'var(--k-tx-c7c3cc)' : 'var(--k-tx-191722)', whiteSpace: 'nowrap' }}>{total == null ? '-' : `${fmtNum(total)}원`}</span>
+                    <span style={{ fontSize: 13.5, fontWeight: 700, color: total == null ? 'var(--k-tx-c7c3cc)' : 'var(--k-tx-191722)', whiteSpace: 'nowrap' }}>{total == null ? '-' : `${fmtNum(total)} 원`}</span>
                   </button>
                 </div>
               </>

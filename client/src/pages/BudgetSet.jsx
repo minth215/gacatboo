@@ -137,11 +137,11 @@ export default function BudgetSet() {
       if (conf.length) {
         const need = Math.max(...conf.map((c) => c.sum));
         if (!isSub) {
-          showToast(`소분류 예산의 합(${fmtNum(need)}원)보다 작게 설정할 수 없어요`);
+          showToast(`소분류 예산의 합(${fmtNum(need)} 원)보다 작게 설정할 수 없어요`);
           revert(month);
           return null;
         }
-        const ok = await confirmAsync(`${group.name} 소분류 예산의 합이 전체 예산을 초과합니다. 전체 예산을 ${fmtNum(need)}원으로 증액할까요?`);
+        const ok = await confirmAsync(`${group.name} 소분류 예산의 합이 전체 예산을 초과합니다. 전체 예산을 ${fmtNum(need)} 원으로 증액할까요?`);
         if (!ok) { revert(month); return null; }
         // 기본 예산을 따르는 달은 기본 예산을, 월별로 정한 달은 그 달 예산을 늘림
         const baseConf = conf.filter((c) => !c.override);
@@ -152,7 +152,7 @@ export default function BudgetSet() {
     }
     const c = findBudgetConflict(nextTotal, nextCat, cats);
     if (c) {
-      showToast(`${c.month}월 ${typeLabel} 전체 예산(${fmtNum(c.total)}원)은 분류별 예산 합계(${fmtNum(c.sum)}원)보다 커야 해요`);
+      showToast(`${c.month}월 ${typeLabel} 전체 예산(${fmtNum(c.total)} 원)은 분류별 예산 합계(${fmtNum(c.sum)} 원)보다 커야 해요`);
       revert(month);
       return null;
     }
