@@ -27,7 +27,6 @@ import AdminUserCreate from './pages/AdminUserCreate.jsx';
 import SourceManage from './pages/SourceManage.jsx';
 import SourceDeleted from './pages/SourceDeleted.jsx';
 import CardBenefits from './pages/CardBenefits.jsx';
-import GroupCategoryManage from './pages/GroupCategoryManage.jsx';
 import CurrencySettings from './pages/CurrencySettings.jsx';
 import CurrencyAdd from './pages/CurrencyAdd.jsx';
 import RecurringManage from './pages/RecurringManage.jsx';
@@ -116,7 +115,6 @@ export default function App() {
         <Route path="/settings/sources/:parentId/new" element={<SourceEdit key={location.pathname} />} />
         <Route path="/settings/sources/:id/edit" element={<SourceEdit key={location.pathname} />} />
         <Route path="/settings/card-benefits" element={<CardBenefits />} />
-        <Route path="/settings/group-categories" element={<GroupCategoryManage />} />
         <Route path="/settings/currency" element={<CurrencySettings />} />
         <Route path="/settings/currency/add" element={<CurrencyAdd />} />
         <Route path="/settings/recurring" element={<RecurringManage />} />

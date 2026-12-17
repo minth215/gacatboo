@@ -1,10 +1,8 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate, useSearchParams, Navigate } from 'react-router-dom';
-import { Bar } from 'react-chartjs-2';
 import { db } from '../lib/db.js';
 import { useAuth } from '../lib/auth.jsx';
-import { PALETTE } from '../lib/chartSetup.js';
-import { currentMonth, shiftMonth, monthLabel, fmtWon, isSubscription, isSettlement, isPooledFund, leaderLabel } from '../lib/format.js';
+import { isSubscription, isPooledFund, leaderLabel } from '../lib/format.js';
 import TransactionList from '../components/TransactionList.jsx';
 import MembersPanel from '../components/MembersPanel.jsx';
 import PageHeader from '../components/PageHeader.jsx';
@@ -85,20 +83,19 @@ export default function GroupDetail() {
     );
   }
 
-  return <GenericGroup gid={gid} group={group} members={members} isOwner={isOwner} leaderName={leaderName} header={header} nav={nav} user={user} reloadMembers={loadGroup} />;
+  // 그 밖의 그룹은 정산 그룹(그룹은 정산·구독·공금 세 가지)
+  return <SettlementGroup gid={gid} group={group} members={members} isOwner={isOwner} leaderName={leaderName} header={header} nav={nav} user={user} reloadMembers={loadGroup} />;
 }
 
-// ---------- 일반 그룹 (내역/통계/멤버, 정산 카테고리는 내역/입금 내역/정산/멤버) ----------
-function GenericGroup({ gid, group, members, isOwner, leaderName, header, nav, user, reloadMembers }) {
-  const settlementMode = isSettlement(group.category);
+// ---------- 정산 그룹 (정산 현황 / 결제 내역 / 입금 내역 / 멤버) ----------
+function SettlementGroup({ gid, group, members, isOwner, leaderName, header, nav, user, reloadMembers }) {
   const [params, setParams] = useSearchParams();
-  const tab = params.get('tab') || (settlementMode ? 'settlement' : 'ledger');
+  const tab = params.get('tab') || 'settlement';
   const setTab = useCallback((t) => {
     const next = new URLSearchParams(params);
     next.set('tab', t);
     setParams(next, { replace: true });
   }, [params, setParams]);
-  const [month, setMonth] = useState(currentMonth());
   const [allTxs, setAllTxs] = useState([]);
   const [deposits, setDeposits] = useState([]);
   const [sub, setSub] = useState(null);
@@ -112,24 +109,19 @@ function GenericGroup({ gid, group, members, isOwner, leaderName, header, nav, u
     db.listGroupTransactionsAll(gid).then(setAllTxs).catch(() => setAllTxs([]));
   }, [gid]);
   const loadDep = useCallback(() => {
-    if (!settlementMode) return;
     db.listDeposits(gid).then(setDeposits).catch(() => setDeposits([]));
-  }, [gid, settlementMode]);
+  }, [gid]);
   useEffect(() => { loadTxs(); }, [loadTxs]);
   useEffect(() => { loadDep(); }, [loadDep]);
   useEffect(() => {
-    if (!settlementMode) return;
     db.getGroupDepositSource(gid).then(setSub).catch(() => setSub(null));
-  }, [gid, settlementMode]);
+  }, [gid]);
 
-  // 그룹에 보이는 항목은 누가 등록했든 멤버 누구나 수정/삭제 가능(공유 내역이므로).
   const canEdit = () => true;
   const removeTx = async (t) => {
     if (!confirm('이 항목을 삭제할까요?')) return;
     try { await db.deleteTransaction(t.id); loadTxs(); } catch (e) { alert(e.message); }
   };
-  // 멤버별 통계용 이름 매핑
-  const statMembers = members.map((m) => ({ user_id: m.user_id, display_name: m.nickname }));
   const paidTxs = allTxs.filter((t) => t.type === 'expense');
 
   return (
@@ -137,55 +129,34 @@ function GenericGroup({ gid, group, members, isOwner, leaderName, header, nav, u
       {header}
 
       <div className="underline-tabs">
-        {settlementMode ? (
-          <>
-            <button className={tab === 'settlement' ? 'active' : ''} onClick={() => setTab('settlement')}>정산 현황</button>
-            <button className={tab === 'ledger' ? 'active' : ''} onClick={() => setTab('ledger')}>결제 내역</button>
-            <button className={tab === 'deposits' ? 'active' : ''} onClick={() => setTab('deposits')}>입금 내역</button>
-          </>
-        ) : (
-          <>
-            <button className={tab === 'ledger' ? 'active' : ''} onClick={() => setTab('ledger')}>내역</button>
-            <button className={tab === 'stats' ? 'active' : ''} onClick={() => setTab('stats')}>통계</button>
-          </>
-        )}
+        <button className={tab === 'settlement' ? 'active' : ''} onClick={() => setTab('settlement')}>정산 현황</button>
+        <button className={tab === 'ledger' ? 'active' : ''} onClick={() => setTab('ledger')}>결제 내역</button>
+        <button className={tab === 'deposits' ? 'active' : ''} onClick={() => setTab('deposits')}>입금 내역</button>
         <button className={tab === 'members' ? 'active' : ''} onClick={() => setTab('members')}>멤버</button>
       </div>
-
-      {!settlementMode && tab === 'stats' && (
-        <div className="month-nav" style={{ marginTop: 14 }}>
-          <button onClick={() => setMonth(shiftMonth(month, -1))}>‹</button>
-          <div className="mlabel">{monthLabel(month)}</div>
-          <button onClick={() => setMonth(shiftMonth(month, 1))}>›</button>
-        </div>
-      )}
 
       {tab === 'ledger' && (
         <>
           {/* 정산 그룹 결제 내역: 일반 멤버는 조회만(삭제·추가 불가, 원천 숨김, 눌러서 기록 상세) */}
           <TransactionList
             transactions={allTxs} canEdit={canEdit} onEdit={(t) => nav(`/tx/${t.id}`)}
-            onDelete={!settlementMode || isOwner ? removeTx : amCoLeader ? ((t) => (Number(t.payer_member_id) === myMember.id ? removeTx(t) : alert('본인이 결제한 내역만 삭제할 수 있어요.'))) : undefined}
-            hideSource={settlementMode && !isOwner}
-            groupByMonth groupTint={false} emptyText={`${settlementMode ? '결제 내역' : '내역'}이 없습니다.`} emptyCenter
+            onDelete={isOwner ? removeTx : amCoLeader ? ((t) => (Number(t.payer_member_id) === myMember.id ? removeTx(t) : alert('본인이 결제한 내역만 삭제할 수 있어요.'))) : undefined}
+            hideSource={!isOwner}
+            groupByMonth groupTint={false} emptyText="결제 내역이 없습니다." emptyCenter
           />
-          {!(settlementMode && !canLead) && (
-          <button className="fab" onClick={() => nav(settlementMode ? `/new?group=${gid}&kind=expense` : `/new?group=${gid}`)} aria-label="추가">
+          {canLead && (
+          <button className="fab" onClick={() => nav(`/new?group=${gid}&kind=expense`)} aria-label="추가">
             <svg width="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
           </button>
           )}
         </>
       )}
 
-      {settlementMode && tab === 'deposits' && (
+      {tab === 'deposits' && (
         <DepositsTab gid={gid} deposits={deposits} isOwner={isOwner} myMember={myMember} loadDep={loadDep} nav={nav} showPeriods={false} emptyCenter coLeader={amCoLeader} />
       )}
 
-      {!settlementMode && tab === 'stats' && (
-        <GroupStatsView gid={gid} month={month} members={statMembers} />
-      )}
-
-      {settlementMode && tab === 'settlement' && (
+      {tab === 'settlement' && (
         <SettlementTab
           gid={gid} group={group} members={members} isOwner={isOwner} userId={user.id}
           payments={paidTxs} deposits={deposits} reloadMembers={reloadMembers} loadDep={loadDep} sub={sub}
@@ -196,59 +167,5 @@ function GenericGroup({ gid, group, members, isOwner, leaderName, header, nav, u
         <MembersPanel groupId={gid} members={members} isOwner={isOwner} leaderName={leaderName} onReload={reloadMembers} />
       )}
     </div>
-  );
-}
-
-function GroupStatsView({ gid, month, members }) {
-  const [stats, setStats] = useState(null);
-  useEffect(() => {
-    if (!members.length) { setStats(null); return; }
-    db.groupStats(gid, month, members).then(setStats).catch(() => setStats(null));
-  }, [gid, month, members]);
-  if (!stats) return <div className="empty">데이터가 없습니다.</div>;
-  return (
-    <>
-      <div className="summary-card">
-        <div className="col"><div className="lbl">수입</div><div className="val income">{fmtWon(stats.totals.income)}</div></div>
-        <div className="divider" />
-        <div className="col"><div className="lbl">지출</div><div className="val expense">{fmtWon(stats.totals.expense)}</div></div>
-        <div className="divider" />
-        <div className="col"><div className="lbl">합계</div><div className="val">{fmtWon(stats.totals.balance)}</div></div>
-      </div>
-      <div className="card">
-        <h3>멤버별 지출/수입</h3>
-        {stats.byMember.every((m) => !m.income && !m.expense) ? (
-          <div className="empty">데이터가 없습니다.</div>
-        ) : (
-          <div className="chart-box">
-            <Bar data={{
-              labels: stats.byMember.map((m) => m.name),
-              datasets: [
-                { label: '수입', data: stats.byMember.map((m) => m.income), backgroundColor: '#191722', borderRadius: 6, maxBarThickness: 26 },
-                { label: '지출', data: stats.byMember.map((m) => m.expense), backgroundColor: '#e5484d', borderRadius: 6, maxBarThickness: 26 },
-              ],
-            }} options={{
-              responsive: true, maintainAspectRatio: false,
-              plugins: { legend: { position: 'bottom', labels: { boxWidth: 12 } } },
-              scales: { y: { ticks: { callback: (v) => (v >= 10000 ? `${v / 10000}만` : v) } } },
-            }} />
-          </div>
-        )}
-      </div>
-      {stats.byCategory.length > 0 && (
-        <div className="card">
-          <h3>분류별 지출</h3>
-          <div className="legend-list">
-            {stats.byCategory.map((c, i) => (
-              <div className="legend-row" key={c.name}>
-                <span className="sw" style={{ background: PALETTE[i % PALETTE.length] }} />
-                <span className="lname">{c.name}</span>
-                <span className="lval">{fmtWon(c.total)}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-    </>
   );
 }

@@ -31,6 +31,8 @@ export const StarIcon = ({ filled }) => (
 
 // 분류/원천에 id 는 없고 이름(스냅샷)만 있는 항목(그룹 자동기입 등)을 표시하기 위한 센티넬
 const SNAP = '__snap__';
+// 기록의 분류가 삭제한 내 분류(0153) — 목록에는 없지만 id 그대로 유지
+const DELCAT = '__delcat__';
 
 // 정산 참여 멤버 금액 균등분배: 내림으로 나누고 남는 1원 단위는 앞쪽 멤버부터 1원씩 더 받음
 function equalSplitAmounts(count, total) {
@@ -600,8 +602,18 @@ const TransactionForm = forwardRef(function TransactionForm({
 
   // 분류/원천이 id 없이 이름만 저장된 기록(반복 자동 생성, 그룹 결제 미러 등): 같은 이름의 분류/원천이
   // 지금 목록에 있으면 그 항목으로 바로 선택해, "(기존)" 표시 없이 일반 선택값처럼 보이게 한다.
+  // 분류는 저장하려면 반드시 내 분류를 골라야 함(이름만 있는 "(기존)"으로는 저장 불가 — 이체 분류가 없는 이체 제외).
   useEffect(() => {
-    if (categoryId !== SNAP || !categories.length) return;
+    if (!categories.length) return;
+    let cid = categoryId;
+    // 기록의 분류 id 가 지금 목록에 없음: 삭제한 내 분류면 "(삭제된 분류)"로 유지, 아니면(다른 사람 분류) 이름만 있는 기록처럼
+    if (cid && cid !== SNAP && cid !== DELCAT && initial?.category_id && cid === String(initial.category_id)
+      && !categories.some((x) => String(x.id) === cid)) {
+      if (initial.category_deleted) { setCategoryId(DELCAT); return; }
+      cid = SNAP;
+      setCategoryId(initial.category_name ? SNAP : '');
+    }
+    if (cid !== SNAP) return;
     const t = fixedType || type;
     const c = categories.find((x) => x.type === t && x.name === initial?.category_name);
     if (c) setCategoryId(String(c.id));
@@ -1158,6 +1170,11 @@ const TransactionForm = forwardRef(function TransactionForm({
       category_name = initial?.category_name || '';
       category_emoji = initial?.category_emoji || '';
       category_color = initial?.category_color || '';
+    } else if (categoryId === DELCAT) {
+      category_id = Number(initial.category_id);
+      category_name = initial?.category_name || '';
+      category_emoji = initial?.category_emoji || '';
+      category_color = initial?.category_color || '';
     } else if (categoryId) {
       const c = categories.find((x) => String(x.id) === String(categoryId));
       if (c) { category_id = Number(c.id); category_name = c.name; category_emoji = c.emoji || ''; category_color = c.color || ''; }
@@ -1220,7 +1237,8 @@ const TransactionForm = forwardRef(function TransactionForm({
     }
     // 공금 이체: 다른 멤버의 기록(총무 대신 입력)은 분류·원천 없음(그 멤버의 송금 수단으로 연결)
     // 분류 필수(이체는 이체 분류가 하나라도 있을 때만)
-    if (!poolOther && !categoryId && (!isTransfer || catOptions.length > 0)) return promptRequiredSelect(categorySelectRef, '분류를 선택해 주세요');
+    // 이름만 있는 분류("(기존)" — 총무가 대신 입력한 기록 등)는 내 분류를 골라야 저장 가능
+    if (!poolOther && (!categoryId || categoryId === SNAP) && (!isTransfer || catOptions.length > 0)) return promptRequiredSelect(categorySelectRef, '분류를 선택해 주세요');
     if (!isTransfer && !poolOther && !fixedSourceName && !sourceId && !payerIsOther) return promptRequiredSelect(sourceSelectRef, '원천을 선택해 주세요');
     if (isTransfer && !items[0]?.fromSourceId) return promptRequiredSelect('transfer-from-source-select', '출금 수단을 선택해 주세요');
     if (isTransfer && !items[0]?.toSourceId) return promptRequiredSelect('transfer-to-source-select', '입금 수단을 선택해 주세요');
@@ -1239,6 +1257,11 @@ const TransactionForm = forwardRef(function TransactionForm({
     // 분류 결정 (SNAP=기존 스냅샷 유지 / 실제 선택 / 선택 안 함). 이체는 이체 분류(0146)가 없으면 "이체".
     let category_id = null, category_name = '', category_emoji = '', category_color = '';
     if (categoryId === SNAP) {
+      category_name = initial?.category_name || '';
+      category_emoji = initial?.category_emoji || '';
+      category_color = initial?.category_color || '';
+    } else if (categoryId === DELCAT) {
+      category_id = Number(initial.category_id);
       category_name = initial?.category_name || '';
       category_emoji = initial?.category_emoji || '';
       category_color = initial?.category_color || '';
@@ -1606,6 +1629,9 @@ const TransactionForm = forwardRef(function TransactionForm({
               <option value="">분류 선택</option>
               {categoryId === SNAP && (
                 <option value={SNAP}>{initial?.category_emoji ? `${initial.category_emoji} ` : ''}{initial?.category_name} (기존)</option>
+              )}
+              {categoryId === DELCAT && (
+                <option value={DELCAT}>{initial?.category_emoji ? `${initial.category_emoji} ` : ''}{initial?.category_name} (삭제된 분류)</option>
               )}
               {catOptions.map((c) => (c.children?.length ? (
                 <optgroup key={c.id} label={`${c.emoji ? `${c.emoji} ` : ''}${c.name}`}>

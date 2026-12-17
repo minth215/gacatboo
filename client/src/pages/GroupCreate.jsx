@@ -247,17 +247,11 @@ export default function GroupCreate() {
 
             <label style={{ display: 'flex', flexDirection: 'column', gap: 7, marginBottom: 18 }}>
               <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--k-tx-191722)' }}>카테고리<span style={{ color: '#FF3B5C', fontWeight: 800 }}> *</span></span>
-              {groupCats.length === 0 ? (
-                <div className="small muted" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  카테고리가 없습니다. <button type="button" className="edit-link" onClick={() => nav('/settings/group-categories')}>편집 ›</button>
-                </div>
-              ) : (
-                <select value={category} onChange={(e) => setCategory(e.target.value)} style={{ ...fieldStyle, appearance: 'none' }}>
+              <select value={category} onChange={(e) => setCategory(e.target.value)} style={{ ...fieldStyle, appearance: 'none' }}>
                   {groupCats.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
                   {/* 복사한 그룹의 카테고리가 내 카테고리 목록에 없을 때 */}
                   {category && !groupCats.some((c) => c.name === category) && <option value={category}>{category}</option>}
-                </select>
-              )}
+              </select>
             </label>
 
             <div style={{ display: 'flex', gap: 10, marginBottom: 18 }}>

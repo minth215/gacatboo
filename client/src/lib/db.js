@@ -30,17 +30,37 @@ function installmentGroupFilter(q, t) {
   q = q.eq('user_id', t.user_id);
   if (t.installment_group) return q.eq('installment_group', t.installment_group);
   return q.is('installment_group', null).eq('installment_total', t.installment_total).eq('type', t.type)
-    .eq('content', t.content || '').eq('category_name', t.category_name || '').eq('source_name', t.source_name || '');
+    .eq('content', t.content || '').eq('category_name', t._category_name_saved ?? t.category_name ?? '').eq('source_name', t.source_name || '');
 }
 
 // src/to_src: 원천 이름은 원천 테이블에서 현재 이름을 조인(이름을 바꿔도 바로 반영). 원천이 삭제됐거나
 // 다른 회원의 원천이라 조인되지 않으면 기록에 저장된 이름(source_name 스냅샷)을 그대로 쓴다(currentNames).
-const TX_SELECT = '*, group:groups(name, category), recurring:recurring_rules(id, label, freq_unit, freq_interval, weekdays), src:sources!source_id(name), to_src:sources!to_source_id(name)';
+// cat: 분류도 분류 id 로 분류 테이블과 조인(0153) — 내 분류면 지금 이름·이모지·색(삭제한 분류도 찾아짐).
+// 다른 회원의 분류(그룹 탭에서 보는 남의 기록)나 id 없이 이름만 있는 기록(총무가 대신 입력)은 저장된 이름을 그대로 쓴다.
+const CAT_JOIN = 'cat:categories!category_id(name, emoji, color, deleted_at, parent:categories!parent_id(name, emoji, color))';
+const TX_SELECT = `*, group:groups(name, category), recurring:recurring_rules(id, label, freq_unit, freq_interval, weekdays), src:sources!source_id(name), to_src:sources!to_source_id(name), ${CAT_JOIN}`;
+
+// 조인한 분류로 category_name/emoji/color 를 덮어씀(조인되지 않으면 저장된 값 유지).
+// 소분류는 대분류의 이모지·색(색이 없으면 대분류 이름 기준 기본색). category_deleted: 삭제한 분류
+function currentCategory(r) {
+  if (!r || !('cat' in r)) return r;
+  const { cat, ...rest } = r;
+  if (!cat) return rest;
+  const par = cat.parent;
+  return {
+    ...rest,
+    _category_name_saved: r.category_name,
+    category_name: cat.name,
+    category_emoji: (par ? par.emoji : cat.emoji) || '',
+    category_color: par ? (par.color || tileBg(par.name)) : (cat.color || ''),
+    category_deleted: !!cat.deleted_at,
+  };
+}
 
 // 조인한 현재 원천 이름으로 source_name/to_source_name 을 덮어씀(없으면 스냅샷 유지)
 function currentNames(r) {
   if (!r) return r;
-  const { src, to_src: toSrc, ...rest } = r;
+  const { src, to_src: toSrc, ...rest } = currentCategory(r);
   return {
     ...rest,
     source_name: src?.name ?? r.source_name,
@@ -196,21 +216,20 @@ export const flatCategories = (tops) => {
   (tops || []).forEach((t) => { m.set(t.id, t); if (t.parent_id == null) (t.children || []).forEach((c) => m.set(c.id, c)); });
   return [...m.values()];
 };
-// 소분류로 저장된 기록의 이모지·색 스냅샷 = 대분류
-const subCategorySnapshot = (parent) => ({ category_emoji: parent.emoji || '', category_color: parent.color || tileBg(parent.name) });
 
 export const db = {
   // ---------- 분류 ----------
   // 대분류 목록(0145). 각 대분류의 children = 소분류(이모지·색은 대분류 것을 물려받음, parent_name).
   // 소분류까지 한 줄로 필요하면 flatCategories(목록)
   async listCategories(type) {
-    let q = supabase.from('categories').select('*').order('sort_order').order('id');
+    // 삭제한 분류(0153 deleted_at)는 목록·선택지에서 제외(기록에서는 id 로 계속 찾아짐)
+    let q = supabase.from('categories').select('*').is('deleted_at', null).order('sort_order').order('id');
     if (type) q = q.eq('type', type);
     return categoryTree(unwrap(await q));
   },
   // parentId: 소분류로 추가(같은 수입/지출, 대분류 아래 맨 뒤)
   async addCategory(userId, type, name, emoji = '', color = '', parentId = null) {
-    let q = supabase.from('categories').select('sort_order').eq('type', type).order('sort_order', { ascending: false }).limit(1);
+    let q = supabase.from('categories').select('sort_order').eq('type', type).is('deleted_at', null).order('sort_order', { ascending: false }).limit(1);
     q = parentId ? q.eq('parent_id', parentId) : q.is('parent_id', null);
     const existing = unwrap(await q);
     const next = (existing[0]?.sort_order ?? -1) + 1;
@@ -218,21 +237,14 @@ export const db = {
       user_id: userId, type, name, emoji: parentId ? '' : emoji, color: parentId ? '' : color, sort_order: next, ...(parentId ? { parent_id: parentId } : {}),
     }).select().single());
   },
+  // 분류 테이블만 수정(0153) — 내 기록은 분류 id 로 조인해 바로 바뀐 이름·이모지·색으로 보이고,
+  // 다른 멤버가 보는 그룹 기록의 저장된 이름은 DB 트리거가 맞춤
   async updateCategory(id, patch) {
-    const cat = unwrap(await supabase.from('categories').update(patch).eq('id', id).select().single());
-    // 이 분류로 등록된 기존 거래의 스냅샷(이름/이모지/배경색)도 함께 갱신 — 소분류는 대분류의 이모지·색
-    if (cat.parent_id) {
-      const parent = unwrap(await supabase.from('categories').select('*').eq('id', cat.parent_id).single());
-      await supabase.from('transactions').update({ category_name: cat.name, ...subCategorySnapshot(parent) }).eq('category_id', id);
-    } else {
-      await supabase.from('transactions').update({ category_name: cat.name, category_emoji: cat.emoji || '', category_color: cat.color || '' }).eq('category_id', id);
-      const subs = unwrap(await supabase.from('categories').select('id').eq('parent_id', id)).map((x) => x.id);
-      if (subs.length) await supabase.from('transactions').update(subCategorySnapshot(cat)).in('category_id', subs);
-    }
-    return cat;
+    return unwrap(await supabase.from('categories').update(patch).eq('id', id).select().single());
   },
+  // 삭제 표시(0153): 행은 남겨 두어 기록에서 계속 찾아짐(대분류면 소분류도)
   async deleteCategory(id) {
-    return unwrap(await supabase.from('categories').delete().eq('id', id));
+    return unwrap(await supabase.rpc('delete_category', { p_id: id }));
   },
   // 드래그 정렬 후 순서 일괄 반영
   async reorderCategories(orderedIds) {
@@ -536,10 +548,10 @@ export const db = {
 
   // ---------- 장바구니(0111) ----------
   async listCartItems() {
-    return unwrap(await supabase.from('cart_items').select('*').order('created_at', { ascending: false }));
+    return unwrap(await supabase.from('cart_items').select(`*, ${CAT_JOIN}`).order('created_at', { ascending: false })).map(currentCategory);
   },
   async getCartItem(id) {
-    return unwrap(await supabase.from('cart_items').select('*').eq('id', id).single());
+    return currentCategory(unwrap(await supabase.from('cart_items').select(`*, ${CAT_JOIN}`).eq('id', id).single()));
   },
   async saveCartItem(id, p) {
     const row = {
@@ -590,12 +602,12 @@ export const db = {
   // ---------- 반복 수입/지출 ----------
   // 생성/삭제와 종료일 수정만 지원(그 외 필드 수정은 해제 후 재등록). 실제 거래 생성은 서버 pg_cron이 매일 수행.
   async listRecurringRules() {
-    const rows = unwrap(await supabase.from('recurring_rules').select('*, group:groups(name, owner_id, category), member:group_members!member_id(nickname)').eq('active', true).order('created_at', { ascending: false }));
+    const rows = unwrap(await supabase.from('recurring_rules').select(`*, group:groups(name, owner_id, category), member:group_members!member_id(nickname), ${CAT_JOIN}`).eq('active', true).order('created_at', { ascending: false })).map(currentCategory);
     return rows.map((r) => ({ ...r, group_name: r.group?.name || null }));
   },
   // 내보내기: 비활성(해제된) 규칙도 포함한 전체 목록
   async listAllRecurringRules() {
-    return unwrap(await supabase.from('recurring_rules').select('*').order('created_at', { ascending: false }));
+    return unwrap(await supabase.from('recurring_rules').select(`*, ${CAT_JOIN}`).order('created_at', { ascending: false })).map(currentCategory);
   },
   // 규칙을 삭제하면 연결된 과거 거래의 recurring_id 는 자동으로 null 이 됨(on delete set null) — 과거 내역은 유지.
   async deleteRecurringRule(id) {
@@ -603,7 +615,7 @@ export const db = {
   },
   // 반복 종료일 설정/해제. 값이 있으면 그 날짜까지만(포함) 반복 생성(서버 함수에서 체크).
   async getRecurringRule(id) {
-    return unwrap(await supabase.from('recurring_rules').select('*').eq('id', id).single());
+    return currentCategory(unwrap(await supabase.from('recurring_rules').select(`*, ${CAT_JOIN}`).eq('id', id).single()));
   },
   async updateRecurringRule(id, patch) {
     return unwrap(await supabase.from('recurring_rules').update(patch).eq('id', id).select().single());
@@ -709,13 +721,14 @@ export const db = {
       if (from) query = query.gte('date', from);
       if (to) query = query.lte('date', to);
       if (type === 'income' || type === 'expense' || type === 'transfer') query = query.eq('type', type);
-      if (category) query = query.eq('category_name', category);
       if (source) query = query.eq('source_name', source);
       const rows = unwrap(await query);
       all.push(...rows);
       if (rows.length < PAGE || all.length >= 20000) break;
     }
-    return this.attachExcluded(await this.attachOnnuri(await this.attachSubscriptionPeriods(sortByTouched(flattenTx(hideOthersSettlementPayments(all, userId))))));
+    // 분류는 조인한 지금 이름으로 비교(저장된 이름은 예전 이름일 수 있음)
+    const flat = flattenTx(hideOthersSettlementPayments(all, userId)).filter((r) => !category || r.category_name === category);
+    return this.attachExcluded(await this.attachOnnuri(await this.attachSubscriptionPeriods(sortByTouched(flat))));
   },
 
   // 대표 "내용" 입력창의 자동완성 후보: 과거에 쓴 내용(중복 제거, 최신순)
@@ -754,17 +767,17 @@ export const db = {
     d.setUTCDate(d.getUTCDate() - days);
     const since = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
     const rows = unwrap(await supabase.from('transactions')
-      .select('id, date, amount, content, category_name, category_emoji')
+      .select(`id, date, amount, content, category_id, category_name, category_emoji, ${CAT_JOIN}`)
       .eq('user_id', userId).is('group_id', null).eq('type', 'expense')
       .gte('date', since).order('date', { ascending: false }).order('id', { ascending: false }));
     // 편집 중인 대상(여러 건일 수 있음)이 기간 밖이면 포함
     const missing = [].concat(includeId ?? []).map(Number).filter((v) => v && !rows.some((r) => r.id === v));
     if (missing.length) {
       const extra = unwrap(await supabase.from('transactions')
-        .select('id, date, amount, content, category_name, category_emoji').in('id', missing));
+        .select(`id, date, amount, content, category_id, category_name, category_emoji, ${CAT_JOIN}`).in('id', missing));
       rows.unshift(...(extra || []));
     }
-    return rows;
+    return rows.map(currentCategory);
   },
   // 정산(수입) 기록 전체 — 대상이 하나면 settlement_target_id, 여러 개면 items[].targetId 로 표시된다.
   async listSettlementIncomeRows() {
@@ -895,7 +908,7 @@ export const db = {
   // 이체 기록에 수수료를 추가하면, 별도의 지출 기록(분류=수수료, 원천=출금 원천과 동일)이
   // 함께 생기고 linked_transaction_id 로 이체 기록과 연결된다(이체 기록 삭제 시 함께 삭제됨).
   async getLinkedFee(transferId) {
-    return unwrap(await supabase.from('transactions').select(TX_SELECT).eq('linked_transaction_id', transferId).maybeSingle());
+    return currentNames(unwrap(await supabase.from('transactions').select(TX_SELECT).eq('linked_transaction_id', transferId).maybeSingle()));
   },
   async saveLinkedFee({ id, userId, transferId, date, content, amount, source_id, source_name }) {
     const base = {
@@ -997,7 +1010,7 @@ export const db = {
 
   // ---------- 즐겨찾기(자주 쓰는 기록 템플릿) ----------
   async listFavoriteTransactions(userId) {
-    return unwrap(await supabase.from('favorite_transactions').select('*').eq('user_id', userId).order('created_at', { ascending: false }));
+    return unwrap(await supabase.from('favorite_transactions').select(`*, ${CAT_JOIN}`).eq('user_id', userId).order('created_at', { ascending: false })).map(currentCategory);
   },
   async addFavoriteTransaction(userId, payload) {
     return unwrap(await supabase.from('favorite_transactions').insert({ ...payload, user_id: userId }).select().single());
@@ -1062,28 +1075,9 @@ export const db = {
     return g;
   },
 
-  // ---------- 그룹 카테고리 (사용자별 선택지, 이름만 관리 — 이모지/색상은 그룹마다 독립 설정) ----------
+  // ---------- 그룹 카테고리 (정산·구독·공금 — 그룹 만들기 선택지) ----------
   async listGroupCategories() {
     return unwrap(await supabase.from('group_categories').select('*').order('sort_order').order('id'));
-  },
-  async addGroupCategory(userId, name) {
-    const existing = unwrap(await supabase.from('group_categories').select('sort_order').order('sort_order', { ascending: false }).limit(1));
-    const next = (existing[0]?.sort_order ?? -1) + 1;
-    return unwrap(await supabase.from('group_categories').insert({ user_id: userId, name, sort_order: next }).select().single());
-  },
-  async updateGroupCategory(id, { name, oldName }) {
-    const gc = unwrap(await supabase.from('group_categories').update({ name }).eq('id', id).select().single());
-    // 이 카테고리를 쓰는 (내가 소유한) 기존 그룹의 이름도 함께 갱신
-    if (oldName) {
-      await supabase.from('groups').update({ category: gc.name }).eq('category', oldName);
-    }
-    return gc;
-  },
-  async deleteGroupCategory(id) {
-    return unwrap(await supabase.from('group_categories').delete().eq('id', id));
-  },
-  async reorderGroupCategories(orderedIds) {
-    await Promise.all(orderedIds.map((id, i) => supabase.from('group_categories').update({ sort_order: i }).eq('id', id)));
   },
   async getGroup(id) {
     const group = unwrap(await supabase.from('groups').select('*, owner:profiles!groups_owner_id_fkey(display_name)').eq('id', id).single());
@@ -1884,29 +1878,6 @@ export const db = {
     return this.attachExcluded(await this.attachSubscriptionPeriods(withOnnuri));
   },
 
-  async groupStats(groupId, month, members) {
-    const { start, endExclusive } = monthBounds(month);
-    const rows = unwrap(await supabase.from('transactions').select('type, amount, category_name, user_id')
-      .eq('group_id', groupId).gte('date', start).lt('date', endExclusive));
-    const sum = (arr, t) => arr.filter((r) => r.type === t).reduce((s, r) => s + Number(r.amount), 0);
-    const income = sum(rows, 'income');
-    const expense = sum(rows, 'expense');
-
-    const byMember = members.map((mem) => {
-      const mr = rows.filter((r) => r.user_id === mem.user_id);
-      return { name: mem.display_name, income: sum(mr, 'income'), expense: sum(mr, 'expense') };
-    }).sort((a, b) => b.expense - a.expense);
-
-    const catMap = {};
-    rows.filter((r) => r.type === 'expense').forEach((r) => {
-      const n = r.category_name || '미분류';
-      catMap[n] = (catMap[n] || 0) + Number(r.amount);
-    });
-    const byCategory = Object.entries(catMap).map(([name, total]) => ({ name, total })).sort((a, b) => b.total - a.total);
-
-    return { totals: { income, expense, balance: income - expense }, byMember, byCategory };
-  },
-
   async createUser({ email, password, username, display_name, role }) {
     const { data, error } = await supabase.functions.invoke('admin', {
       body: { action: 'create_user', email, password, username, display_name, role },
@@ -2165,7 +2136,7 @@ export const db = {
     const subRows = [...catRows.flatMap((c) => (c.children || []).map((x) => ({ ...x, parent_id: c.id }))), ...catRows.filter((c) => c.parent_id != null)];
     const topRows = catRows.filter((c) => c.parent_id == null);
     // 이미 같은 이름(같은 유형 대분류 / 같은 대분류 아래 소분류)이 있으면 새로 만들지 않고 그 분류에 연결(0147 이름 중복 금지)
-    const existingCats = unwrap(await supabase.from('categories').select('id, type, name, parent_id'));
+    const existingCats = unwrap(await supabase.from('categories').select('id, type, name, parent_id').is('deleted_at', null));
     for (const c of topRows) {
       const hit = existingCats.find((x) => x.parent_id == null && x.type === c.type && x.name === c.name);
       const row = hit || unwrap(await supabase.from('categories').insert({ user_id: userId, type: c.type, name: c.name, emoji: c.emoji || '', color: c.color || '', sort_order: c.sort_order ?? 0 }).select().single());
