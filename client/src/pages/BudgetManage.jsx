@@ -46,8 +46,8 @@ export default function BudgetManage() {
 
   // 해당 달에 적용되는 예산: 그 달 재정의가 있으면 그 값, 없으면 그 해 기본 예산(월=0), 둘 다 없으면 null(미설정)
   const ownBudget = (id) => catOwnBudget(budgetRows, id, monthNum);
-  const amtText = (amt) => (
-    <span style={{ fontSize: 13.5, fontWeight: 700, color: amt == null ? 'var(--k-tx-c7c3cc)' : 'var(--k-tx-191722)', whiteSpace: 'nowrap' }}>
+  const amtText = (amt, weight = 700) => (
+    <span style={{ fontSize: 13.5, fontWeight: weight, color: amt == null ? 'var(--k-tx-c7c3cc)' : 'var(--k-tx-191722)', whiteSpace: 'nowrap' }}>
       {amt == null ? '-' : `${fmtNum(amt)} 원`}
     </span>
   );
@@ -112,14 +112,13 @@ export default function BudgetManage() {
               const hasSubs = !!c.children?.length;
               const open = hasSubs && openId === c.id;
               const amt = hasSubs ? catMonthBudget(budgetRows, c, monthNum) : ownBudget(c.id);
-              const subRow = (key, label, id, first) => (
+              const subRow = (key, label, id) => (
                 <button
                   key={key} type="button" onClick={() => goSet(id)}
-                  style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 12, padding: '10px 16px 10px 60px', border: 'none', borderTop: first ? 'none' : '1px solid var(--k-divider)', background: 'transparent', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left' }}
+                  style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 12, padding: '10px 16px 10px 60px', border: 'none', background: 'transparent', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left' }}
                 >
-                  <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, color: 'var(--k-tx-4a4652)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
-                  {amtText(ownBudget(id))}
-                  <span style={{ color: 'var(--k-tx-c7c3cc)', fontSize: 15, lineHeight: 1 }}>›</span>
+                  <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 500, color: 'var(--k-tx-4a4652)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
+                  {amtText(ownBudget(id), 600)}
                 </button>
               );
               return (
@@ -133,14 +132,11 @@ export default function BudgetManage() {
                     <span style={{ width: 32, height: 32, flex: 'none', borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, background: c.color || tileBg(c.name) }}>{c.emoji}</span>
                     <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: 600, color: 'var(--k-tx-191722)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.name}</span>
                     {amtText(amt)}
-                    {hasSubs && (
-                      <svg width="12" viewBox="0 0 24 24" fill="none" stroke="var(--k-tx-a29ead)" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" style={{ flex: 'none', transform: open ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }}><polyline points="6 9 12 15 18 9" /></svg>
-                    )}
                   </button>
                   {open && (
                     <div style={{ background: 'var(--k-bg-faf9f8)', borderTop: '1px solid var(--k-divider)' }}>
-                      {subRow('all', `${c.name}(전체)`, c.id, true)}
-                      {c.children.map((x) => subRow(x.id, x.name, x.id, false))}
+                      {subRow('all', `${c.name}(전체)`, c.id)}
+                      {c.children.map((x) => subRow(x.id, x.name, x.id))}
                     </div>
                   )}
                 </div>
