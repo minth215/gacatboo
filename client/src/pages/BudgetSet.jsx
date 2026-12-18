@@ -7,9 +7,9 @@ import PageHeader from '../components/PageHeader.jsx';
 import Spinner from '../components/Spinner.jsx';
 import { findBudgetConflict, findSubConflicts } from '../lib/budget.js';
 import ConfirmModal from '../components/ConfirmModal.jsx';
+import CalcAmountInput from '../components/CalcAmountInput.jsx';
 
 const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
-const onlyDigits = (v) => v.replace(/[^0-9]/g, '').replace(/^0+(?=\d)/, '');
 
 // 통계 페이지와 동일한 원형 화살표 버튼 스타일
 const roundBtn = {
@@ -21,20 +21,18 @@ const arrow = (points) => (
   <svg width="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><polyline points={points} /></svg>
 );
 
-// 금액 입력: 오른쪽 정렬 인라인 필드 + "원" 접미사. value 가 비어 있으면(= 이 달은 재정의 없음)
-// placeholder 로 실제 적용될 금액(기본 예산)을 흐리게 보여준다.
-function AmountField({ value, placeholder, onChange, onBlur }) {
+// 금액 입력: 기록 페이지 금액 칸과 같은 앱 키패드(CalcAmountInput) — 금액이 있는 칸을 열고 숫자부터 누르면 새로 입력.
+// 오른쪽 정렬 + "원" 접미사. value 가 비어 있으면(= 이 달은 재정의 없음) placeholder 로 실제 적용될 금액(기본 예산)을 흐리게.
+// 키패드를 닫을 때 값이 바뀌었으면 onCommit(새 값, 비우거나 0이면 '')
+function AmountField({ value, placeholder, onCommit }) {
   return (
-    <div style={{ position: 'relative' }}>
-      <input
-        type="text" inputMode="numeric"
-        value={value ? Number(value).toLocaleString('ko-KR') : ''}
-        placeholder={placeholder}
-        onChange={(e) => onChange(onlyDigits(e.target.value))}
-        onBlur={onBlur}
-        style={{
-          width: 130, textAlign: 'right', fontFamily: 'inherit', fontSize: 13.5, fontWeight: 700, color: 'var(--k-tx-191722)',
-          background: 'transparent', border: 'none', outline: 'none', padding: '4px 22px 4px 4px', boxSizing: 'border-box',
+    <div style={{ position: 'relative', width: 130, padding: '4px 22px 4px 4px', boxSizing: 'border-box' }}>
+      <CalcAmountInput
+        compact allowEmpty fixedCurrency="KRW" hideUnit value={value} placeholder={placeholder}
+        onChange={(v) => {
+          const n = v === '' ? 0 : Math.max(0, Math.round(Number(v) || 0));
+          const next = n ? String(n) : '';
+          if (next !== (value || '')) onCommit(next);
         }}
       />
       <span style={{ position: 'absolute', right: 4, top: '50%', transform: 'translateY(-50%)', fontSize: 11.5, fontWeight: 600, color: 'var(--k-tx-a29ead)', pointerEvents: 'none' }}>원</span>
@@ -178,8 +176,9 @@ export default function BudgetSet() {
       if (extra.length) showToast(`${group.name} 전체 예산을 늘렸어요`);
     } catch (e) { alert(e.message); load(); }
   };
-  const saveDefault = () => save(0, defaultAmount);
-  const saveMonth = (m) => save(m, monthAmounts[m]);
+  // 키패드로 바꾼 값: 화면에 먼저 반영하고 저장(막히면 check 가 되돌림)
+  const commitDefault = (v) => { setDefaultAmount(v); save(0, v); };
+  const commitMonth = (m, v) => { setMonthAmounts((prev) => ({ ...prev, [m]: v })); save(m, v); };
 
   return (
     <div style={{ padding: '44px 0 12px' }}>
@@ -199,7 +198,7 @@ export default function BudgetSet() {
       <div className="tx-daycard" style={{ marginTop: 14 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '13px 16px' }}>
           <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--k-tx-191722)' }}>기본 예산</span>
-          <AmountField value={defaultAmount} placeholder="0" onChange={setDefaultAmount} onBlur={saveDefault} />
+          <AmountField value={defaultAmount} placeholder="0" onCommit={commitDefault} />
         </div>
       </div>
 
@@ -210,8 +209,7 @@ export default function BudgetSet() {
             <AmountField
               value={monthAmounts[m] || ''}
               placeholder={defaultAmount ? fmtNum(defaultAmount) : '0'}
-              onChange={(v) => setMonthAmounts((prev) => ({ ...prev, [m]: v }))}
-              onBlur={() => saveMonth(m)}
+              onCommit={(v) => commitMonth(m, v)}
             />
           </div>
         ))}
