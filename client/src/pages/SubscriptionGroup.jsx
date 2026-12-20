@@ -1117,10 +1117,12 @@ export default function SubscriptionGroup({ gid, group, members, isOwner, leader
   const myMember = members.find((m) => m.user_id === user.id && m.role !== 'owner');
 
   const loadSub = useCallback(() => db.getGroupDepositSource(gid).then(setSub).catch(() => setSub(null)), [gid]);
-  const loadPay = useCallback(() => db.listPayments(gid).then(setPayments).catch(() => setPayments([])), [gid]);
-  const loadDep = useCallback(() => db.listDeposits(gid).then(setDeposits).catch(() => setDeposits([])), [gid]);
+  // 다음 입금일·결제일(서버가 입금/결제 내역으로 계산): 내역을 다시 불러올 때마다(추가·수정·삭제 후) 함께 다시 계산
   const [groupRules, setGroupRules] = useState([]);
-  useEffect(() => { loadSub(); loadPay(); loadDep(); db.listGroupRecurringSchedule(gid).then(setGroupRules).catch(() => setGroupRules([])); }, [loadSub, loadPay, loadDep, gid]);
+  const loadSchedule = useCallback(() => db.listGroupRecurringSchedule(gid).then(setGroupRules).catch(() => setGroupRules([])), [gid]);
+  const loadPay = useCallback(() => { loadSchedule(); return db.listPayments(gid).then(setPayments).catch(() => setPayments([])); }, [gid, loadSchedule]);
+  const loadDep = useCallback(() => { loadSchedule(); return db.listDeposits(gid).then(setDeposits).catch(() => setDeposits([])); }, [gid, loadSchedule]);
+  useEffect(() => { loadSub(); loadPay(); loadDep(); }, [loadSub, loadPay, loadDep]);
 
   const usedAmount = payments.reduce((s, p) => s + Number(p.amount), 0);
   const totalAmount = deposits.reduce((s, d) => s + Number(d.amount), 0);
