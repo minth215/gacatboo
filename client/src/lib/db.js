@@ -158,27 +158,31 @@ export function isSettlementIncome(r) {
   return r.type !== 'expense' && r.type !== 'transfer'
     && (r.settlement_target_id != null || (Array.isArray(r.items) && r.items.some((it) => it?.targetId != null && it.targetId !== '')));
 }
-// 같은 기간 안의 정산 상계: 정산 대상 지출 중 정산하고도 남은 금액(eff>0)과, 정산 수입의 초과분(eff>0)이
-// 같은 기간에 함께 있으면 서로 상계한다(작은 쪽만큼 양쪽에서 뺌). 예) 10월 지출 A 30,000·B 20,000,
-// A 정산 25,000·B 정산 21,000 → A 남은 5,000 과 B 초과 1,000 을 상계해 10월 수입 0, 지출 4,000.
-// 상계는 같은 그룹(그룹 결제·입금 미러는 그 그룹, 개인 정산은 개인끼리) 안에서만 — 다른 그룹 결제의 내 몫(남은 금액)이
-// 이 그룹 정산 초과분을 지우지 않게.
+// 같은 기간 안의 정산 상계: 정산 수입 한 건의 초과분(eff>0)은 그 수입이 정산 대상으로 고른 지출 중
+// 정산하고도 남은 금액(eff>0)과만 상계한다(작은 쪽만큼 양쪽에서 뺌). 예) 한 정산 기록에 대상 A 30,000·B 20,000 을 담아
+// A 25,000·B 21,000 으로 적으면 → A 남은 5,000 과 B 초과 1,000 을 상계해 수입 0, 지출 4,000.
+// 대상으로 고르지 않은 다른 지출(다른 그룹 결제의 내 몫 등)의 남은 금액과는 상계하지 않음.
 // rows: eff 가 계산된 기록들(해당 기간), settleMap: 지출 id → 정산 합계. eff 를 바꾼 새 배열을 반환.
-const settleGroupKey = (r) => String(r.group_id ?? r.origin_group_id ?? '');
+const settleTargetIds = (r) => new Set([
+  ...(r.settlement_target_id != null ? [Number(r.settlement_target_id)] : []),
+  ...(Array.isArray(r.items) ? r.items.filter((it) => it?.targetId != null && it.targetId !== '').map((it) => Number(it.targetId)) : []),
+]);
 export function netSettlementEff(rows, settleMap) {
   const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.id || 0) - (b.id || 0));
-  const poolAll = rows.filter((r) => r.type === 'expense' && (settleMap[r.id] || 0) > 0 && r.eff > 0).sort(byDate);
-  const extraAll = rows.filter((r) => r.type === 'income' && isSettlementIncome(r) && r.eff > 0).sort(byDate);
-  const cut = {};
-  for (const key of new Set(extraAll.map(settleGroupKey))) {
-    const pool = poolAll.filter((r) => settleGroupKey(r) === key);
-    const extra = extraAll.filter((r) => settleGroupKey(r) === key);
-    const offset = Math.min(pool.reduce((t, r) => t + r.eff, 0), extra.reduce((t, r) => t + r.eff, 0));
-    if (offset <= 0) continue;
-    const take = (list) => { let left = offset; for (const r of list) { if (left <= 0) break; const d = Math.min(r.eff, left); cut[r.id] = (cut[r.id] || 0) + d; left -= d; } };
-    take(pool); take(extra);
+  const eff = {};
+  rows.forEach((r) => { eff[r.id] = r.eff; });
+  const pool = rows.filter((r) => r.type === 'expense' && (settleMap[r.id] || 0) > 0 && r.eff > 0).sort(byDate);
+  const extra = rows.filter((r) => r.type === 'income' && isSettlementIncome(r) && r.eff > 0).sort(byDate);
+  for (const inc of extra) {
+    const targets = settleTargetIds(inc);
+    for (const ex of pool) {
+      if (eff[inc.id] <= 0) break;
+      if (!targets.has(Number(ex.id)) || eff[ex.id] <= 0) continue;
+      const d = Math.min(eff[inc.id], eff[ex.id]);
+      eff[inc.id] -= d; eff[ex.id] -= d;
+    }
   }
-  return rows.map((r) => (cut[r.id] ? { ...r, eff: r.eff - cut[r.id] } : r));
+  return rows.map((r) => (eff[r.id] !== r.eff ? { ...r, eff: eff[r.id] } : r));
 }
 
 // 정산 기록 한 건이 대상 지출별로 얼마씩 정산했는지 + 대상 금액 합을 넘겨 적은 차액(extra).
