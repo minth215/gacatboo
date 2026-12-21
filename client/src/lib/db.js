@@ -161,18 +161,23 @@ export function isSettlementIncome(r) {
 // 같은 기간 안의 정산 상계: 정산 대상 지출 중 정산하고도 남은 금액(eff>0)과, 정산 수입의 초과분(eff>0)이
 // 같은 기간에 함께 있으면 서로 상계한다(작은 쪽만큼 양쪽에서 뺌). 예) 10월 지출 A 30,000·B 20,000,
 // A 정산 25,000·B 정산 21,000 → A 남은 5,000 과 B 초과 1,000 을 상계해 10월 수입 0, 지출 4,000.
+// 상계는 같은 그룹(그룹 결제·입금 미러는 그 그룹, 개인 정산은 개인끼리) 안에서만 — 다른 그룹 결제의 내 몫(남은 금액)이
+// 이 그룹 정산 초과분을 지우지 않게.
 // rows: eff 가 계산된 기록들(해당 기간), settleMap: 지출 id → 정산 합계. eff 를 바꾼 새 배열을 반환.
+const settleGroupKey = (r) => String(r.group_id ?? r.origin_group_id ?? '');
 export function netSettlementEff(rows, settleMap) {
   const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.id || 0) - (b.id || 0));
-  const pool = rows.filter((r) => r.type === 'expense' && (settleMap[r.id] || 0) > 0 && r.eff > 0).sort(byDate);
-  const extra = rows.filter((r) => r.type === 'income' && isSettlementIncome(r) && r.eff > 0).sort(byDate);
-  const sumPool = pool.reduce((t, r) => t + r.eff, 0);
-  const sumExtra = extra.reduce((t, r) => t + r.eff, 0);
-  let offset = Math.min(sumPool, sumExtra);
-  if (offset <= 0) return rows;
+  const poolAll = rows.filter((r) => r.type === 'expense' && (settleMap[r.id] || 0) > 0 && r.eff > 0).sort(byDate);
+  const extraAll = rows.filter((r) => r.type === 'income' && isSettlementIncome(r) && r.eff > 0).sort(byDate);
   const cut = {};
-  const take = (list) => { let left = offset; for (const r of list) { if (left <= 0) break; const d = Math.min(r.eff, left); cut[r.id] = (cut[r.id] || 0) + d; left -= d; } };
-  take(pool); take(extra);
+  for (const key of new Set(extraAll.map(settleGroupKey))) {
+    const pool = poolAll.filter((r) => settleGroupKey(r) === key);
+    const extra = extraAll.filter((r) => settleGroupKey(r) === key);
+    const offset = Math.min(pool.reduce((t, r) => t + r.eff, 0), extra.reduce((t, r) => t + r.eff, 0));
+    if (offset <= 0) continue;
+    const take = (list) => { let left = offset; for (const r of list) { if (left <= 0) break; const d = Math.min(r.eff, left); cut[r.id] = (cut[r.id] || 0) + d; left -= d; } };
+    take(pool); take(extra);
+  }
   return rows.map((r) => (cut[r.id] ? { ...r, eff: r.eff - cut[r.id] } : r));
 }
 
