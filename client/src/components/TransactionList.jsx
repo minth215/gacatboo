@@ -105,6 +105,8 @@ export function DayCardRow({ dimmed = false, index, count, isOpen, onOpenChange,
 export default function TransactionList({
   transactions, onEdit, onDelete, onCopy, canEdit, dateFormat, emptyText, groupByMonth, groupTint = true, emptyCenter = false, hideSource = false,
   selectionMode = false, selectedIds, onToggleSelect, onLongPress,
+  // showEff: 통계 분류 상세 + 정산 반영 — 정산으로 빠지고 남은 내 금액(eff)을 크게, 그 아래 "실결제(실입금) 원래 금액"
+  showEff = false,
 }) {
   // 한 번에 하나의 행만 스와이프로 열려 있도록: 새로 열리는 행의 id 를 기록하고,
   // 나머지 행은 SwipeRow 의 isOpen 이 false 가 되면서 자동으로 닫힌다.
@@ -138,7 +140,9 @@ export default function TransactionList({
     const items = groups[date];
     // 이체는 수입/지출이 아니라 통계(일별 합계)에 잡히지 않음
     // (같은 화폐 이체의 출금·입금 차액만 수입/지출로 반영)
-    const net = items.reduce((s, t) => s + (t.type === 'transfer' ? transferDiffKrw(t) : t.type === 'income' ? Number(t.amount) : -Number(t.amount)), 0);
+    // 날짜 합계도 카드와 같은 금액(정산 반영 표시면 정산으로 빠지고 남은 금액)
+    const amt = (t) => (showEff && t.eff != null ? Math.round(Number(t.eff)) : Number(t.amount));
+    const net = items.reduce((s, t) => s + (t.type === 'transfer' ? transferDiffKrw(t) : t.type === 'income' ? amt(t) : -amt(t)), 0);
     return (
       <div key={date}>
         <div style={{ margin: '18px 0 9px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 16px 0 8px' }}>
@@ -203,7 +207,7 @@ export default function TransactionList({
                     </div>
                     <div className="tx-row-sub">{sub}</div>
                   </div>
-                  {t.type === 'transfer' ? <TransferAmount t={t} /> : (
+                  {t.type === 'transfer' ? <TransferAmount t={t} /> : (showEff && hasEff(t)) ? <EffAmount t={t} /> : (
                   <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', flex: 'none' }}>
                     {/* 신용카드 지출 반영 시점 "대금 납부일": 카드 사용 기록 금액은 코랄핑크 대신 먹색 */}
                     <span style={{ fontSize: 14.5, fontWeight: 700, whiteSpace: 'nowrap', letterSpacing: '-.3px', color: t.type === 'income' ? '#2CDDB9' : t.deferred ? 'var(--k-tx-191722)' : '#FF4358' }}>
@@ -290,6 +294,27 @@ function TransferAmount({ t }) {
           {diff > 0 ? '+' : '-'}{fmt(Math.abs(diff), fromCur)}
         </span>
       )}
+    </span>
+  );
+}
+
+// 정산 반영 금액(eff)이 원래 금액과 다른 기록
+const hasEff = (t) => t.eff != null && Math.round(Number(t.eff)) !== Math.round(Number(t.amount));
+// 정산 반영 금액: 크게 = 정산으로 빠지고 남은 내 금액(주 화폐), 아래 작은 회색 = "실결제 -60,000"
+// (보조 화폐 기록은 "실결제 -2,280 JPY(-19,226 KRW)"). 수입(정산 초과분)은 "실입금"
+function EffAmount({ t }) {
+  const P = getPrimary().code;
+  const sign = t.type === 'income' ? '+' : '-';
+  const eff = Math.round(Number(t.eff) || 0);
+  const sub = amountSub(t);
+  return (
+    <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', flex: 'none' }}>
+      <span style={{ fontSize: 14.5, fontWeight: 700, whiteSpace: 'nowrap', letterSpacing: '-.3px', color: t.type === 'income' ? '#2CDDB9' : t.deferred ? 'var(--k-tx-191722)' : '#FF4358' }}>
+        {sign}{P === 'KRW' ? fmtNum(eff) : `${fmtP(eff)} ${P}`}
+      </span>
+      <span style={{ fontSize: 10.5, color: 'var(--k-tx-a29ead)', marginTop: 1, whiteSpace: 'nowrap' }}>
+        {t.type === 'income' ? '실입금' : '실결제'} {sign}{amountMain(t)}{sub ? `(${sign}${sub})` : ''}
+      </span>
     </span>
   );
 }

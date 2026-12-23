@@ -621,6 +621,7 @@ export default function Stats() {
         <div style={{ marginTop: 4 }}>
           <TransactionList
             transactions={detailTxs}
+            showEff={detail.view === 'category' && settleReflect}
             canEdit={canEditTx}
             onEdit={openDetailTx}
             groupByMonth={periodMode === 'year' || periodMode === 'range'}
